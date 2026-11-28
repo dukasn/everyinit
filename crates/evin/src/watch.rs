@@ -19,7 +19,7 @@ mod supervisor;
 
 #[cfg(test)]
 pub(crate) use polling::{FileStamp, PollingWatcher, WatchChange, diff_snapshots, snapshot};
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) use shutdown::{CleanupOutcome, SignalCoordinator, finish_session_until};
 #[cfg(test)]
 pub(crate) use spec::merge_watch_configs;
@@ -29,6 +29,7 @@ pub use supervisor::{RunSession, run_once_with_signals, supervise};
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use crate::engine::PipelineCompletion;
     use std::collections::{BTreeSet, HashMap};
     use std::path::Path;

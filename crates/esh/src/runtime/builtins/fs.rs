@@ -714,11 +714,6 @@ fn add_owner_write_search(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-#[cfg(not(unix))]
-fn add_owner_write_search(_path: &Path) -> std::io::Result<()> {
-    Ok(())
-}
-
 #[cfg(unix)]
 fn intermediate_directory_mode(mode: u32) -> u32 {
     (mode & 0o0777) | 0o300
@@ -1414,34 +1409,32 @@ fn copy_symlink(source: &Path, destination: &Path) -> std::io::Result<()> {
 fn copy_regular_file(
     src: &Path,
     dst: &Path,
-    metadata: &fs::Metadata,
+    _metadata: &fs::Metadata,
     force: bool,
 ) -> std::io::Result<()> {
     use std::io;
+    #[cfg(unix)]
     if let Ok(destination_metadata) = fs::metadata(dst) {
-        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+        if _metadata.dev() == destination_metadata.dev()
+            && _metadata.ino() == destination_metadata.ino()
         {
-            use std::os::unix::fs::MetadataExt;
-            if metadata.dev() == destination_metadata.dev()
-                && metadata.ino() == destination_metadata.ino()
-            {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "source and destination are the same file",
-                ));
-            }
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "source and destination are the same file",
+            ));
         }
-        #[cfg(not(unix))]
-        if let (Ok(source_path), Ok(destination_path)) =
+    }
+    #[cfg(not(unix))]
+    if fs::metadata(dst).is_ok()
+        && let (Ok(source_path), Ok(destination_path)) =
             (fs::canonicalize(src), fs::canonicalize(dst))
-        {
-            if source_path == destination_path {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "source and destination are the same file",
-                ));
-            }
-        }
+        && source_path == destination_path
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "source and destination are the same file",
+        ));
     }
     let mut input = fs::File::open(src)?;
     let mut options = fs::OpenOptions::new();
@@ -1449,7 +1442,7 @@ fn copy_regular_file(
     #[cfg(unix)]
     {
         use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-        options.mode(metadata.mode() & 0o7777);
+        options.mode(_metadata.mode() & 0o7777);
     }
     let mut output = match options.open(dst) {
         Ok(output) => output,

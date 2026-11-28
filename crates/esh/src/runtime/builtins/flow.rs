@@ -2954,6 +2954,7 @@ async fn read_windows_stdin_line(
     ))
 }
 
+#[cfg(any(unix, test))]
 async fn read_async_line<R>(
     reader: &mut R,
     raw: bool,
