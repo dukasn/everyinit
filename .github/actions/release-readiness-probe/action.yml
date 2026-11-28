@@ -44,8 +44,12 @@ runs:
         PROBE_PLATFORM: ${{ inputs.platform }}
       run: |
         set -euo pipefail
-        stage="$RUNNER_TEMP/everyinit-release-stage"
-        extracted="$RUNNER_TEMP/everyinit-release-extracted"
+        runner_temp="$RUNNER_TEMP"
+        if command -v cygpath >/dev/null 2>&1; then
+          runner_temp=$(cygpath -u "$runner_temp")
+        fi
+        stage="$runner_temp/everyinit-release-stage"
+        extracted="$runner_temp/everyinit-release-extracted"
         mkdir -p "$stage/evin/bin" "$stage/esh/bin" "$extracted"
         cp "target/release/evin$EXECUTABLE_SUFFIX" "$stage/evin/bin/"
         cp "target/release/esh$EXECUTABLE_SUFFIX" "$stage/esh/bin/"
@@ -53,17 +57,17 @@ runs:
         cp LICENSE THIRD_PARTY_NOTICES.md "$stage/esh/"
         cp -R LICENSES "$stage/evin/"
         cp -R LICENSES "$stage/esh/"
-        tar -czf "$RUNNER_TEMP/evin-$PROBE_PLATFORM.tar.gz" -C "$stage" evin
-        tar -czf "$RUNNER_TEMP/esh-$PROBE_PLATFORM.tar.gz" -C "$stage" esh
-        tar -xzf "$RUNNER_TEMP/evin-$PROBE_PLATFORM.tar.gz" -C "$extracted"
-        tar -xzf "$RUNNER_TEMP/esh-$PROBE_PLATFORM.tar.gz" -C "$extracted"
+        tar -czf "$runner_temp/evin-$PROBE_PLATFORM.tar.gz" -C "$stage" evin
+        tar -czf "$runner_temp/esh-$PROBE_PLATFORM.tar.gz" -C "$stage" esh
+        tar -xzf "$runner_temp/evin-$PROBE_PLATFORM.tar.gz" -C "$extracted"
+        tar -xzf "$runner_temp/esh-$PROBE_PLATFORM.tar.gz" -C "$extracted"
         test -x "$extracted/evin/bin/evin$EXECUTABLE_SUFFIX"
         test -x "$extracted/esh/bin/esh$EXECUTABLE_SUFFIX"
         "$extracted/evin/bin/evin$EXECUTABLE_SUFFIX" --version
         "$extracted/esh/bin/esh$EXECUTABLE_SUFFIX" --version
         output=$("$extracted/esh/bin/esh$EXECUTABLE_SUFFIX" -c 'printf extracted-smoke-ok')
         test "$output" = extracted-smoke-ok
-        cp "$RUNNER_TEMP"/*.tar.gz "$stage/"
+        cp "$runner_temp"/*.tar.gz "$stage/"
 
     - name: Upload unsigned portable archive probes
       if: always()
