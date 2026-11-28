@@ -1,0 +1,74 @@
+name: Release readiness probe
+description: Build, package, extract, and smoke-test native release binaries
+inputs:
+  platform:
+    description: Platform label used in artifact names
+    required: true
+  executable-suffix:
+    description: Native executable suffix, such as .exe on Windows
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: jdx/mise-action@v5
+    - uses: Swatinem/rust-cache@v2
+      with:
+        prefix-key: v1-release-readiness-probe
+
+    - name: Build optimized release binaries
+      shell: bash
+      run: cargo build --locked --release -p evin -p esh
+
+    - name: Smoke-test release binaries
+      shell: bash
+      env:
+        EXECUTABLE_SUFFIX: ${{ inputs.executable-suffix }}
+      run: |
+        set -euo pipefail
+        evin="target/release/evin$EXECUTABLE_SUFFIX"
+        esh="target/release/esh$EXECUTABLE_SUFFIX"
+        test -x "$evin"
+        test -x "$esh"
+        "$evin" --version
+        "$evin" --help >/dev/null
+        "$esh" --version
+        "$esh" --help >/dev/null
+        output=$("$esh" -c 'printf release-smoke-ok')
+        test "$output" = release-smoke-ok
+
+    - name: Create and extract portable archives
+      shell: bash
+      env:
+        EXECUTABLE_SUFFIX: ${{ inputs.executable-suffix }}
+        PROBE_PLATFORM: ${{ inputs.platform }}
+      run: |
+        set -euo pipefail
+        stage="$RUNNER_TEMP/everyinit-release-stage"
+        extracted="$RUNNER_TEMP/everyinit-release-extracted"
+        mkdir -p "$stage/evin/bin" "$stage/esh/bin" "$extracted"
+        cp "target/release/evin$EXECUTABLE_SUFFIX" "$stage/evin/bin/"
+        cp "target/release/esh$EXECUTABLE_SUFFIX" "$stage/esh/bin/"
+        cp LICENSE THIRD_PARTY_NOTICES.md "$stage/evin/"
+        cp LICENSE THIRD_PARTY_NOTICES.md "$stage/esh/"
+        cp -R LICENSES "$stage/evin/"
+        cp -R LICENSES "$stage/esh/"
+        tar -czf "$RUNNER_TEMP/evin-$PROBE_PLATFORM.tar.gz" -C "$stage" evin
+        tar -czf "$RUNNER_TEMP/esh-$PROBE_PLATFORM.tar.gz" -C "$stage" esh
+        tar -xzf "$RUNNER_TEMP/evin-$PROBE_PLATFORM.tar.gz" -C "$extracted"
+        tar -xzf "$RUNNER_TEMP/esh-$PROBE_PLATFORM.tar.gz" -C "$extracted"
+        test -x "$extracted/evin/bin/evin$EXECUTABLE_SUFFIX"
+        test -x "$extracted/esh/bin/esh$EXECUTABLE_SUFFIX"
+        "$extracted/evin/bin/evin$EXECUTABLE_SUFFIX" --version
+        "$extracted/esh/bin/esh$EXECUTABLE_SUFFIX" --version
+        output=$("$extracted/esh/bin/esh$EXECUTABLE_SUFFIX" -c 'printf extracted-smoke-ok')
+        test "$output" = extracted-smoke-ok
+        cp "$RUNNER_TEMP"/*.tar.gz "$stage/"
+
+    - name: Upload unsigned portable archive probes
+      if: always()
+      uses: actions/upload-artifact@v6
+      with:
+        name: release-readiness-${{ inputs.platform }}-${{ github.run_id }}
+        path: ${{ runner.temp }}/everyinit-release-stage/*.tar.gz
+        if-no-files-found: warn

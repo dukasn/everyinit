@@ -22,77 +22,25 @@ env:
   MISE_ENABLE_TOOLS: rust
 
 jobs:
-  release-binary:
-    name: Release binaries (${{ matrix.label }})
-    if: inputs.platform == 'both' || inputs.platform == matrix.os
-    runs-on: ${{ matrix.runner }}
+  windows:
+    name: Release binaries (Windows x64)
+    if: inputs.platform == 'both' || inputs.platform == 'windows'
+    runs-on: windows-2025
     timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows
-            label: Windows x64
-            runner: windows-2025
-            executable_suffix: .exe
-          - os: macos
-            label: macOS ARM64
-            runner: macos-15
-            executable_suffix: ""
     steps:
       - uses: actions/checkout@v7
-      - uses: jdx/mise-action@v5
-      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/release-readiness-probe
         with:
-          prefix-key: v1-release-readiness-probe
+          platform: windows
+          executable-suffix: .exe
 
-      - name: Build optimized release binaries
-        run: cargo build --locked --release -p evin -p esh
-
-      - name: Smoke-test release binaries
-        shell: bash
-        run: |
-          set -euo pipefail
-          evin="target/release/evin${{ matrix.executable_suffix }}"
-          esh="target/release/esh${{ matrix.executable_suffix }}"
-          test -x "$evin"
-          test -x "$esh"
-          "$evin" --version
-          "$evin" --help >/dev/null
-          "$esh" --version
-          "$esh" --help >/dev/null
-          output=$("$esh" -c 'printf release-smoke-ok')
-          test "$output" = release-smoke-ok
-
-      - name: Create and extract portable archives
-        shell: bash
-        run: |
-          set -euo pipefail
-          stage="$RUNNER_TEMP/everyinit-release-stage"
-          extracted="$RUNNER_TEMP/everyinit-release-extracted"
-          mkdir -p "$stage/evin/bin" "$stage/esh/bin" "$extracted"
-          cp "target/release/evin${{ matrix.executable_suffix }}" "$stage/evin/bin/"
-          cp "target/release/esh${{ matrix.executable_suffix }}" "$stage/esh/bin/"
-          cp LICENSE THIRD_PARTY_NOTICES.md "$stage/evin/"
-          cp LICENSE THIRD_PARTY_NOTICES.md "$stage/esh/"
-          cp -R LICENSES "$stage/evin/"
-          cp -R LICENSES "$stage/esh/"
-          tar -czf "$RUNNER_TEMP/evin-${{ matrix.os }}.tar.gz" -C "$stage" evin
-          tar -czf "$RUNNER_TEMP/esh-${{ matrix.os }}.tar.gz" -C "$stage" esh
-          tar -xzf "$RUNNER_TEMP/evin-${{ matrix.os }}.tar.gz" -C "$extracted"
-          tar -xzf "$RUNNER_TEMP/esh-${{ matrix.os }}.tar.gz" -C "$extracted"
-          test -x "$extracted/evin/bin/evin${{ matrix.executable_suffix }}"
-          test -x "$extracted/esh/bin/esh${{ matrix.executable_suffix }}"
-          "$extracted/evin/bin/evin${{ matrix.executable_suffix }}" --version
-          "$extracted/esh/bin/esh${{ matrix.executable_suffix }}" --version
-          output=$("$extracted/esh/bin/esh${{ matrix.executable_suffix }}" -c 'printf extracted-smoke-ok')
-          test "$output" = extracted-smoke-ok
-          cp "$RUNNER_TEMP"/*.tar.gz "$RUNNER_TEMP/everyinit-release-stage/"
-
-      - name: Upload unsigned portable archive probes
-        if: always()
-        uses: actions/upload-artifact@v6
+  macos:
+    name: Release binaries (macOS ARM64)
+    if: inputs.platform == 'both' || inputs.platform == 'macos'
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/release-readiness-probe
         with:
-          name: release-readiness-${{ matrix.os }}-${{ github.run_id }}
-          path: ${{ runner.temp }}/everyinit-release-stage/*.tar.gz
-          if-no-files-found: warn
+          platform: macos
