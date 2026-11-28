@@ -14,6 +14,7 @@
 
 use esh::{Engine, ExecutionContext};
 use std::fs;
+#[cfg(unix)]
 use std::path::PathBuf;
 use tempfile::tempdir;
 

@@ -16,6 +16,7 @@ use esh::runtime::traits::ScopeManager;
 mod common;
 
 use esh::{Engine, ExecutionContext};
+#[cfg(unix)]
 use std::time::Duration;
 use tempfile::tempdir;
 
