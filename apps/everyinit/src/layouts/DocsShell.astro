@@ -25,10 +25,11 @@ const isPreviewChannel = import.meta.env.PUBLIC_DOCS_CHANNEL === "preview";
 const canaryVersion = `v${import.meta.env.PUBLIC_DOCS_CANARY_VERSION ?? channelVersions.canary.version}`;
 const isCurrentDocsVersion = route.version === latestVersion;
 const isCurrentPreview = isPreviewChannel && isCurrentDocsVersion;
+const currentChannel = isCurrentPreview ? "preview" : route.version === canaryVersionId ? "canary" : "stable";
 const currentVersionLabel = isCurrentPreview
   ? `v${sitePackage.version}`
   : route.version === canaryVersionId ? canaryVersion : route.version;
-const currentChannelLabel = isCurrentPreview ? "Preview" : route.version === canaryVersionId ? "Canary" : "Stable";
+const currentChannelLabel = currentChannel === "preview" ? "Preview" : currentChannel === "canary" ? "Canary" : "Stable";
 const stableVersions = docs.manifest.versions
   .filter((version) => version.id !== canaryVersionId)
   .sort((left, right) => right.id.localeCompare(left.id, undefined, { numeric: true }));
@@ -142,6 +143,7 @@ const variants = docs.manifest.versions.flatMap((version) => docs.manifest.local
   const counterpart = docs.routeForPage(page);
   return { version: version.id, locale, href: counterpart ? docsPath(counterpart.path) : undefined, available: Boolean(counterpart) };
 }));
+const languageName = (language: string) => new Intl.DisplayNames([language], { type: "language" }).of(language) ?? language;
 const canaryPage = docs.counterpart(route, canaryVersionId, route.locale);
 const canaryRoute = docs.routeForPage(canaryPage);
 const canaryHref = canaryRoute ? `https://everyinit.dev${docsPath(canaryRoute.path)}` : undefined;
@@ -161,13 +163,26 @@ const content = renderDocument(
   <div class="min-h-screen bg-paper">
     <header id="docs-site-header" class="docs-site-header sticky top-0 z-30 border-b border-line/80 bg-paper/90 backdrop-blur-xl">
       <div class="mx-auto flex h-[4.5rem] max-w-[96rem] items-center gap-1.5 px-3 sm:gap-4 sm:px-6 lg:px-8">
-        <div class="docs-brand flex shrink-0 items-center gap-0.5 text-sm font-semibold tracking-tight sm:gap-1 sm:text-base">
+        <div class="docs-brand flex shrink-0 items-center gap-1.5 text-sm font-semibold tracking-tight sm:gap-2 sm:text-base">
           <a href={homeHref} class="docs-brand-home group flex items-center gap-2 rounded-lg px-1 py-1 transition hover:bg-[color-mix(in_srgb,var(--color-lime)_18%,var(--color-surface))] hover:text-ink sm:gap-2.5 sm:px-1.5" aria-label={t("site-home")}>
             <span class="grid size-7 place-items-center rounded-lg bg-ink text-lime transition-transform duration-200 group-hover:scale-[1.04] sm:size-8"><span class="brand-mark size-4 sm:size-5" aria-hidden="true"></span></span>
             <span>{t("docs-brand")}</span>
           </a>
           <span class="select-none font-normal text-moss/55" aria-hidden="true">/</span>
           <a href="/docs/" class="docs-brand-docs rounded-md px-1.5 py-1 text-moss transition hover:bg-[color-mix(in_srgb,var(--color-lime)_18%,var(--color-surface))] hover:text-ink sm:px-2" aria-label={t("docs-home")}>{t("docs-brand-section")}</a>
+          <button
+            id="docs-version-open"
+            type="button"
+            class="docs-version-trigger v-ink"
+            data-channel={currentChannel}
+            aria-haspopup="dialog"
+            aria-controls="docs-version-dialog"
+            aria-label={t("docs-version-aria", { version: `${currentVersionLabel} · ${currentChannelLabel}` })}
+          >
+            <span class="docs-version-current">{currentVersionLabel}</span>
+            <span class="docs-version-channel">{currentChannelLabel}</span>
+            <span class="docs-variant-caret" aria-hidden="true"></span>
+          </button>
         </div>
         <button id="docs-search-open" type="button" aria-label={t("docs-search-open")} class="ml-auto inline-flex size-8.5 shrink-0 items-center justify-center gap-2 rounded-full border border-line bg-surface px-0 text-left text-xs text-moss transition hover:border-[color-mix(in_srgb,var(--accent-strong)_45%,var(--color-line))] hover:bg-[color-mix(in_srgb,var(--color-lime)_16%,var(--color-surface))] hover:text-ink sm:h-9 sm:w-48 sm:justify-start sm:px-3.5 md:w-64 lg:w-72">
           <svg class="size-3.5 shrink-0 text-moss" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3"></circle><path d="m15.5 15.5 4.2 4.2"></path></svg>
@@ -175,25 +190,26 @@ const content = renderDocument(
           <kbd class="hidden rounded border border-line bg-paper/70 px-1.5 py-0.5 font-mono text-[9px] text-moss sm:block">⌘ K</kbd>
         </button>
         <div class="flex shrink-0 items-center gap-1.5 md:ml-1">
-          <button id="docs-version-open" type="button" class="docs-version-trigger" aria-haspopup="dialog" aria-controls="docs-version-dialog" aria-label={t("docs-version-aria", { version: `${currentVersionLabel} · ${currentChannelLabel}` })}>
-            <span class="docs-variant-label hidden xl:inline">{t("docs-version-label")}</span>
-            <span class="docs-version-current">{currentVersionLabel}</span>
-            <span class="docs-version-channel">{currentChannelLabel}</span>
-            <span class="docs-variant-caret" aria-hidden="true"></span>
-          </button>
-          <details class="docs-variant docs-variant-locale">
-            <summary aria-label={t("docs-language-aria", { locale: route.locale })}><span class="docs-variant-label hidden xl:inline">{t("docs-language-label")}</span><span class="docs-variant-value">{route.locale}</span><span class="docs-variant-caret" aria-hidden="true"></span></summary>
-            <div class="docs-variant-menu">
-              <p class="docs-variant-menu-title">{t("docs-language-menu")}</p>
-              {variants.filter((variant) => variant.available && variant.version === route.version).map((variant) => <a href={variant.href} aria-current={variant.locale === route.locale ? "page" : undefined} class:list={["docs-variant-option", { "is-selected": variant.locale === route.locale }]}><span>{variant.locale}</span><span class="docs-variant-check" aria-hidden="true">✓</span></a>)}
-            </div>
+          <details class="docs-variant docs-language-picker">
+            <summary class="docs-language-trigger" aria-label={t("docs-language-aria", { locale: languageName(route.locale) })}>
+              <svg class="docs-language-globe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+                <circle cx="12" cy="12" r="9.5" />
+                <path d="M2.5 12h19M12 2.5c2.8 2.7 4.2 6 4.2 9.5s-1.4 6.8-4.2 9.5c-2.8-2.7-4.2-6-4.2-9.5S9.2 5.2 12 2.5Z" />
+              </svg>
+              <span class="docs-language-current">{route.locale.split("-")[0] ?? route.locale}</span>
+            </summary>
+            <nav class="docs-language-popover" aria-label={t("docs-language-menu")}>
+              {variants.filter((variant) => variant.available && variant.version === route.version).map((variant) => <a href={variant.href} aria-current={variant.locale === route.locale ? "page" : undefined} class:list={["docs-language-option", { "is-selected": variant.locale === route.locale }]}>
+                <span>{languageName(variant.locale)}</span><span class="docs-language-code">{variant.locale}</span>
+              </a>)}
+            </nav>
           </details>
           <a href="https://github.com/dukasn/everyinit" class="hidden h-9 items-center rounded-full border border-transparent px-3 text-xs font-medium text-moss transition hover:border-[color-mix(in_srgb,var(--accent-strong)_38%,var(--color-line))] hover:bg-[color-mix(in_srgb,var(--color-lime)_16%,var(--color-surface))] hover:text-ink md:inline-flex">{t("docs-github")}</a>
         </div>
       </div>
     </header>
 
-    <dialog id="docs-version-dialog" class="docs-version-dialog" aria-labelledby="docs-version-heading" data-locale={route.locale} data-current-channel={isPreviewChannel ? "preview" : "canary"}>
+    <dialog id="docs-version-dialog" class="docs-version-dialog" aria-labelledby="docs-version-heading" data-locale={route.locale} data-current-channel={currentChannel}>
       <section class="docs-version-panel">
         <header class="docs-version-header">
           <div>
@@ -205,7 +221,7 @@ const content = renderDocument(
         <div class="docs-version-content">
           {isPreviewChannel && previewHref && <section class="docs-version-group" aria-labelledby="docs-preview-heading">
             <h3 id="docs-preview-heading">{t("docs-version-preview")}</h3>
-            <a href={previewHref} aria-current="page" class="docs-version-option is-selected" data-channel="preview">
+            <a href={previewHref} aria-current={isCurrentPreview ? "page" : undefined} class:list={["docs-version-option", { "is-selected": isCurrentPreview }]} data-channel="preview">
               <span class="docs-version-option-main"><strong>{`v${sitePackage.version}`}</strong><small>{t("docs-version-preview-description")}</small></span>
               <span class="docs-version-badge is-preview">{t("docs-version-preview")}</span>
             </a>
@@ -247,14 +263,14 @@ const content = renderDocument(
     <dialog id="docs-search-dialog" data-version={route.version} data-locale={route.locale} data-docs-base="/docs" class="docs-search-dialog" aria-labelledby="docs-search-heading">
       <section class="docs-search-panel">
         <h2 id="docs-search-heading" class="sr-only">{t("docs-search-open")}</h2>
-        <div class="docs-search-input-row flex items-center gap-3 border-b border-line px-4">
-          <svg class="size-5 shrink-0 text-moss" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3"></circle><path d="m15.5 15.5 4.2 4.2"></path></svg>
-          <input id="docs-search-input" type="search" role="combobox" aria-label={t("docs-search-open")} aria-autocomplete="list" aria-haspopup="listbox" aria-controls="docs-search-results" aria-describedby="docs-search-status" aria-expanded="false" autocomplete="off" placeholder={t("docs-search-input-placeholder")} class="h-14 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[#667263]" />
-          <kbd class="rounded border border-line px-1.5 py-1 font-mono text-[10px] text-moss">{t("docs-search-escape")}</kbd>
+        <div class="docs-search-input-row">
+          <svg class="docs-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3"></circle><path d="m15.5 15.5 4.2 4.2"></path></svg>
+          <input id="docs-search-input" type="search" role="combobox" aria-label={t("docs-search-open")} aria-autocomplete="list" aria-haspopup="listbox" aria-controls="docs-search-results" aria-describedby="docs-search-status docs-search-help" aria-expanded="false" autocomplete="off" placeholder={t("docs-search-input-placeholder")} />
+          <button class="docs-search-clear-inline hidden" type="button" tabindex="-1" data-search-clear aria-label={t("docs-search-clear")}>×</button>
+          <kbd>{t("docs-search-escape")}</kbd>
         </div>
         <div class="docs-search-body">
           <div id="docs-search-prompt" class="docs-search-empty-state docs-search-welcome">
-            <span class="docs-search-empty-mark" aria-hidden="true"><span class="brand-mark"></span></span>
             <p class="docs-search-eyebrow">{t("docs-search-prompt-eyebrow")}</p>
             <h3>{t("docs-search-prompt-title")}</h3>
             <p class="docs-search-copy">{t("docs-search-prompt-copy")}</p>
@@ -265,9 +281,8 @@ const content = renderDocument(
             </div>
           </div>
           <p id="docs-search-status" class="sr-only" aria-live="polite"></p>
-        <div id="docs-search-results" role="listbox" aria-label={t("docs-search-results-label")} class="docs-search-results hidden"></div>
+          <div id="docs-search-results" role="listbox" aria-label={t("docs-search-results-label")} class="docs-search-results hidden"></div>
           <div id="docs-search-empty" class="docs-search-empty-state docs-search-no-results hidden">
-            <span class="docs-search-empty-mark docs-search-empty-mark-muted" aria-hidden="true"><span class="brand-mark"></span></span>
             <p class="docs-search-eyebrow">{t("docs-search-empty-eyebrow")}</p>
             <h3>{t("docs-search-empty-title")}</h3>
             <p id="docs-search-empty-message" class="docs-search-copy">{t("docs-search-empty-copy")}</p>
@@ -275,12 +290,12 @@ const content = renderDocument(
               <button type="button" data-search-query={t("docs-search-query-workflow")}>{t("docs-search-suggestion-workflow")}</button>
               <button type="button" data-search-query={t("docs-search-query-workspace")}>{t("docs-search-suggestion-workspace")}</button>
               <button type="button" data-search-query={t("docs-search-query-action")}>{t("docs-search-suggestion-action")}</button>
+              <button class="docs-search-clear" type="button" data-search-clear>{t("docs-search-clear")}</button>
             </div>
-            <button class="docs-search-clear" type="button" data-search-clear>{t("docs-search-clear")}</button>
           </div>
         </div>
-        <div class="docs-search-footer flex items-center justify-between border-t border-line px-4 py-3 text-[10px] text-[#586553]">
-          <span>{t("docs-search-footer-content")}</span><span>{t("docs-search-footer-keys")}</span>
+        <div id="docs-search-help" class="docs-search-footer sr-only">
+          {t("docs-search-footer-content")} {t("docs-search-footer-keys")}
         </div>
       </section>
     </dialog>

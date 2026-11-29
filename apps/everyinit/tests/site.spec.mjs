@@ -573,7 +573,7 @@ test("search keeps results across dismissal and restores the invoking control", 
   await expect(firstResult).toHaveClass(/is-active/);
   await expect
     .poll(() => firstResult.evaluate((result) => getComputedStyle(result).backgroundColor))
-    .toBe("rgb(231, 237, 226)");
+    .toBe("rgb(250, 249, 245)");
   expect(await firstResult.evaluate((result) => getComputedStyle(result).outlineStyle)).toBe(
     "none",
   );

@@ -10,6 +10,7 @@ const openButton = document.querySelector<HTMLButtonElement>("#docs-search-open"
 const sidebarSearch = document.querySelector<HTMLButtonElement>("#docs-sidebar-search");
 const mobileSearch = document.querySelector<HTMLButtonElement>("#docs-mobile-search");
 const input = document.querySelector<HTMLInputElement>("#docs-search-input");
+const inlineClear = document.querySelector<HTMLButtonElement>(".docs-search-clear-inline");
 const variantMenus = [...document.querySelectorAll<HTMLDetailsElement>(".docs-variant")];
 const prompt = document.querySelector<HTMLDivElement>("#docs-search-prompt");
 const empty = document.querySelector<HTMLDivElement>("#docs-search-empty");
@@ -105,6 +106,7 @@ const search = async (value: string) => {
   visibleOptions = [];
   results?.replaceChildren();
   clearSearchHighlights();
+  inlineClear?.classList.toggle("hidden", !query);
   results?.classList.toggle("hidden", !query);
   prompt?.classList.toggle("hidden", Boolean(query));
   input?.removeAttribute("aria-activedescendant");
@@ -147,6 +149,11 @@ const search = async (value: string) => {
       option.href = docsHref(match.route);
       option.setAttribute("role", "option");
       option.setAttribute("aria-selected", "false");
+      const rail = document.createElement("span");
+      rail.className = "docs-search-option-rail";
+      rail.setAttribute("aria-hidden", "true");
+      const body = document.createElement("span");
+      body.className = "docs-search-option-body";
       const title = document.createElement("span");
       title.className = "docs-search-option-title";
       title.textContent = match.title;
@@ -156,7 +163,8 @@ const search = async (value: string) => {
       const snippet = document.createElement("span");
       snippet.className = "docs-search-option-snippet";
       snippet.textContent = match.snippet;
-      option.append(title, path, snippet);
+      body.append(title, path, snippet);
+      option.append(rail, body);
       results?.append(option);
       visibleOptions.push(option);
     }
