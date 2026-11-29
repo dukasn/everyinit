@@ -103,6 +103,93 @@ tasks:
     steps:
       - run: cargo test -p evin-process --test soak --locked -- --ignored --test-threads=1
 
+  package-host-probe:
+    stage: Publish
+    description: "Build Linux packages on the current host for cross-platform probes"
+    env: [RELEASE_VERSION]
+    values:
+      package_output_dir: target/cross-platform-packages
+      package_summary: Evin workflow engine
+      package_maintainer: Everyinit contributors
+      package_license: GPL-3.0-only
+      package_homepage: https://everyinit.dev
+    needs: [release:pkg:state]
+    steps:
+      - uses: evin/package-deb@v1
+        with:
+          output_dir: ${package_output_dir}
+          architecture: x86_64
+          release: "${release:pkg:state.release}"
+          package:
+            name: evin
+            summary: ${package_summary}
+            maintainer: ${package_maintainer}
+            homepage: ${package_homepage}
+            payload:
+              - source: target/cross-platform-package-payload/evin
+                strip_prefix: target/cross-platform-package-payload
+                destination: /usr/bin
+                mode: 493
+              - source: LICENSE
+                strip_prefix: .
+                destination: /usr/share/licenses/evin
+              - source: THIRD_PARTY_NOTICES.md
+                strip_prefix: .
+                destination: /usr/share/doc/evin
+              - source: LICENSES/**/*
+                strip_prefix: LICENSES
+                destination: /usr/share/licenses/evin/LICENSES
+      - uses: evin/package-apk@v1
+        with:
+          output_dir: ${package_output_dir}
+          architecture: x86_64
+          release: "${release:pkg:state.release}"
+          license: ${package_license}
+          package:
+            name: evin
+            summary: ${package_summary}
+            maintainer: ${package_maintainer}
+            homepage: ${package_homepage}
+            payload:
+              - source: target/cross-platform-package-payload/evin
+                strip_prefix: target/cross-platform-package-payload
+                destination: /usr/bin
+                mode: 493
+              - source: LICENSE
+                strip_prefix: .
+                destination: /usr/share/licenses/evin
+              - source: THIRD_PARTY_NOTICES.md
+                strip_prefix: .
+                destination: /usr/share/doc/evin
+              - source: LICENSES/**/*
+                strip_prefix: LICENSES
+                destination: /usr/share/licenses/evin/LICENSES
+      - uses: evin/package-arch@v1
+        with:
+          output_dir: ${package_output_dir}
+          architecture: x86_64
+          release: "${release:pkg:state.release}"
+          license: ${package_license}
+          package:
+            name: evin
+            summary: ${package_summary}
+            maintainer: ${package_maintainer}
+            homepage: ${package_homepage}
+            payload:
+              - source: target/cross-platform-package-payload/evin
+                strip_prefix: target/cross-platform-package-payload
+                destination: /usr/bin
+                mode: 493
+              - source: LICENSE
+                strip_prefix: .
+                destination: /usr/share/licenses/evin
+              - source: THIRD_PARTY_NOTICES.md
+                strip_prefix: .
+                destination: /usr/share/doc/evin
+              - source: LICENSES/**/*
+                strip_prefix: LICENSES
+                destination: /usr/share/licenses/evin/LICENSES
+
   doctor:
     stage: Check
     description: "Report contributor prerequisite availability"

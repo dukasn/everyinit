@@ -1,0 +1,148 @@
+name: Linux package host probe
+
+# Manual host compatibility probe. It builds Linux packages on Windows and
+# macOS; it does not install or execute those packages on the host.
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Operating systems to probe
+        required: true
+        type: choice
+        options:
+          - both
+          - windows
+          - macos
+        default: both
+
+permissions:
+  contents: read
+
+env:
+  MISE_ENABLE_TOOLS: rust
+  RELEASE_TARGET: x86_64-unknown-linux-musl
+
+jobs:
+  linux-payload:
+    name: Build Linux package payload
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: v1-linux-package-host-probe
+      - name: Install Linux target and linker
+        run: |
+          rustup target add "$RELEASE_TARGET"
+          sudo apt-get update
+          sudo apt-get install --yes musl-tools
+      - name: Build Evin for Linux x86_64
+        env:
+          CC_x86_64_unknown_linux_musl: musl-gcc
+        run: cargo build --locked --release --target "$RELEASE_TARGET" -p evin
+      - name: Stage Linux payload
+        run: |
+          mkdir -p target/cross-platform-package-payload
+          cp "target/$RELEASE_TARGET/release/evin" target/cross-platform-package-payload/evin
+      - uses: actions/upload-artifact@v6
+        with:
+          name: linux-package-payload-${{ github.run_id }}
+          path: target/cross-platform-package-payload/evin
+          if-no-files-found: error
+
+  windows:
+    name: Package Linux formats on Windows x64
+    needs: linux-payload
+    if: inputs.platform == 'both' || inputs.platform == 'windows'
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: jdx/mise-action@v5
+      - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: v1-linux-package-host-probe
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v6
+        with:
+          name: linux-package-payload-${{ github.run_id }}
+          path: target/cross-platform-package-payload
+      - name: Install portable Arch package verifier
+        run: python -m pip install zstandard
+      - name: Prepare package output directory
+        run: python -c "from pathlib import Path; import shutil; p=Path('target/cross-platform-packages'); shutil.rmtree(p, ignore_errors=True); p.mkdir(parents=True)"
+      - name: Run all Linux package actions on Windows
+        id: package
+        shell: bash
+        run: |
+          RELEASE_VERSION="$(python -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"
+          export RELEASE_VERSION
+          cargo evin-dev run package-host-probe
+      - name: Validate packages and write run summary
+        if: always()
+        env:
+          PACKAGE_OUTCOME: ${{ steps.package.outcome }}
+          PROBE_PLATFORM: Windows x64
+        run: python .github/scripts/verify-linux-package-host-probe.py
+      - name: Upload Windows package artifacts and report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: linux-packages-windows-${{ github.run_id }}
+          path: |
+            target/cross-platform-packages/
+            package-probe-report/
+          if-no-files-found: warn
+
+  macos:
+    name: Package Linux formats on macOS ARM64
+    needs: linux-payload
+    if: inputs.platform == 'both' || inputs.platform == 'macos'
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: jdx/mise-action@v5
+      - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: v1-linux-package-host-probe
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v6
+        with:
+          name: linux-package-payload-${{ github.run_id }}
+          path: target/cross-platform-package-payload
+      - name: Install portable Arch package verifier
+        run: python -m pip install zstandard
+      - name: Prepare package output directory
+        run: python -c "from pathlib import Path; import shutil; p=Path('target/cross-platform-packages'); shutil.rmtree(p, ignore_errors=True); p.mkdir(parents=True)"
+      - name: Run all Linux package actions on macOS
+        id: package
+        run: |
+          RELEASE_VERSION="$(python -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"
+          export RELEASE_VERSION
+          cargo evin-dev run package-host-probe
+      - name: Validate packages and write run summary
+        if: always()
+        env:
+          PACKAGE_OUTCOME: ${{ steps.package.outcome }}
+          PROBE_PLATFORM: macOS ARM64
+        run: python .github/scripts/verify-linux-package-host-probe.py
+      - name: Upload macOS package artifacts and report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: linux-packages-macos-${{ github.run_id }}
+          path: |
+            target/cross-platform-packages/
+            package-probe-report/
+          if-no-files-found: warn
