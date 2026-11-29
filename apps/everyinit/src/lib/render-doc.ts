@@ -246,6 +246,10 @@ export function renderDocument(
   ast: unknown,
   assets: Record<string, string> = {},
   diagrams: Record<string, string> = {},
+  version?: string,
+  latestVersion?: string,
 ): string {
-  return blocks(ast, assets, diagrams);
+  const html = blocks(ast, assets, diagrams);
+  if (!version || !latestVersion || version === latestVersion) return html;
+  return html.replaceAll('href="/docs/', `href="/docs/${version}/`);
 }

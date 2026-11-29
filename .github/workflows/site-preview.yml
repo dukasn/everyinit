@@ -80,6 +80,8 @@ jobs:
       github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      PUBLIC_DOCS_CHANNEL: preview
     steps:
       - uses: actions/checkout@v7
         with:
@@ -87,6 +89,11 @@ jobs:
       - uses: jdx/mise-action@v5
       - name: Install locked JavaScript dependencies
         run: npm ci
+      - name: Resolve the published Canary version
+        run: |
+          git fetch origin main --no-tags
+          version=$(git show origin/main:docs/.evin/version-channels.json | jq -er '.canary.version')
+          echo "PUBLIC_DOCS_CANARY_VERSION=$version" >> "$GITHUB_ENV"
       - name: Verify and build the site
         run: cargo evin-dev run site:verify
       - name: Upload the built site

@@ -1,6 +1,8 @@
 ---
 import type { EvinDocsRouteData } from "everyinit";
 import docs from "virtual:evin/docs";
+import channelVersions from "../../../../docs/.evin/version-channels.json";
+import sitePackage from "../../package.json";
 import { renderDocument } from "../lib/render-doc";
 import { createTranslator } from "../i18n";
 import SiteLayout from "./SiteLayout.astro";
@@ -18,6 +20,18 @@ const title = String(route.page.page.metadata.title ?? route.page.page.slug ?? t
 const description = String(route.page.page.metadata.description ?? t("docs-generic-description"));
 const layoutTitle = route.path === "/" ? "Evin Docs overview · Everyinit" : `${title} · Evin Docs`;
 const latestVersion = docs.manifest.latest_version;
+const canaryVersionId = channelVersions.canary.id;
+const isPreviewChannel = import.meta.env.PUBLIC_DOCS_CHANNEL === "preview";
+const canaryVersion = `v${import.meta.env.PUBLIC_DOCS_CANARY_VERSION ?? channelVersions.canary.version}`;
+const isCurrentDocsVersion = route.version === latestVersion;
+const isCurrentPreview = isPreviewChannel && isCurrentDocsVersion;
+const currentVersionLabel = isCurrentPreview
+  ? `v${sitePackage.version}`
+  : route.version === canaryVersionId ? canaryVersion : route.version;
+const currentChannelLabel = isCurrentPreview ? "Preview" : route.version === canaryVersionId ? "Canary" : "Stable";
+const stableVersions = docs.manifest.versions
+  .filter((version) => version.id !== canaryVersionId)
+  .sort((left, right) => right.id.localeCompare(left.id, undefined, { numeric: true }));
 const noindex = route.version !== latestVersion || route.is_fallback;
 const canonicalLocale = route.is_fallback ? route.content_locale : route.locale;
 const canonicalPage = docs.counterpart(route, latestVersion, canonicalLocale);
@@ -128,10 +142,18 @@ const variants = docs.manifest.versions.flatMap((version) => docs.manifest.local
   const counterpart = docs.routeForPage(page);
   return { version: version.id, locale, href: counterpart ? docsPath(counterpart.path) : undefined, available: Boolean(counterpart) };
 }));
+const canaryPage = docs.counterpart(route, canaryVersionId, route.locale);
+const canaryRoute = docs.routeForPage(canaryPage);
+const canaryHref = canaryRoute ? `https://everyinit.dev${docsPath(canaryRoute.path)}` : undefined;
+const previewPage = docs.counterpart(route, latestVersion, route.locale);
+const previewRoute = docs.routeForPage(previewPage);
+const previewHref = previewRoute ? docsPath(previewRoute.path) : undefined;
 const content = renderDocument(
   route.page.page.ast,
   docs.assets[route.page.id] ?? {},
   docs.diagrams[route.page.id] ?? {},
+  route.version,
+  latestVersion,
 );
 ---
 
@@ -153,13 +175,12 @@ const content = renderDocument(
           <kbd class="hidden rounded border border-line bg-paper/70 px-1.5 py-0.5 font-mono text-[9px] text-moss sm:block">⌘ K</kbd>
         </button>
         <div class="flex shrink-0 items-center gap-1.5 md:ml-1">
-          <details class="docs-variant">
-            <summary aria-label={t("docs-version-aria", { version: route.version })}><span class="docs-variant-label hidden xl:inline">{t("docs-version-label")}</span><span class="docs-variant-value">{route.version}</span><span class="docs-variant-caret" aria-hidden="true"></span></summary>
-            <div class="docs-variant-menu">
-              <p class="docs-variant-menu-title">{t("docs-version-menu")}</p>
-              {variants.filter((variant) => variant.available && variant.locale === route.locale).map((variant) => <a href={variant.href} aria-current={variant.version === route.version ? "page" : undefined} class:list={["docs-variant-option", { "is-selected": variant.version === route.version }]}><span>{variant.version}</span><span class="docs-variant-check" aria-hidden="true">✓</span></a>)}
-            </div>
-          </details>
+          <button id="docs-version-open" type="button" class="docs-version-trigger" aria-haspopup="dialog" aria-controls="docs-version-dialog" aria-label={t("docs-version-aria", { version: `${currentVersionLabel} · ${currentChannelLabel}` })}>
+            <span class="docs-variant-label hidden xl:inline">{t("docs-version-label")}</span>
+            <span class="docs-version-current">{currentVersionLabel}</span>
+            <span class="docs-version-channel">{currentChannelLabel}</span>
+            <span class="docs-variant-caret" aria-hidden="true"></span>
+          </button>
           <details class="docs-variant docs-variant-locale">
             <summary aria-label={t("docs-language-aria", { locale: route.locale })}><span class="docs-variant-label hidden xl:inline">{t("docs-language-label")}</span><span class="docs-variant-value">{route.locale}</span><span class="docs-variant-caret" aria-hidden="true"></span></summary>
             <div class="docs-variant-menu">
@@ -171,6 +192,57 @@ const content = renderDocument(
         </div>
       </div>
     </header>
+
+    <dialog id="docs-version-dialog" class="docs-version-dialog" aria-labelledby="docs-version-heading" data-locale={route.locale} data-current-channel={isPreviewChannel ? "preview" : "canary"}>
+      <section class="docs-version-panel">
+        <header class="docs-version-header">
+          <div>
+            <p class="docs-version-eyebrow">{t("docs-version-menu")}</p>
+            <h2 id="docs-version-heading">{t("docs-version-heading")}</h2>
+          </div>
+          <button type="button" class="docs-version-close" aria-label={t("docs-version-close")} data-version-close>×</button>
+        </header>
+        <div class="docs-version-content">
+          {isPreviewChannel && previewHref && <section class="docs-version-group" aria-labelledby="docs-preview-heading">
+            <h3 id="docs-preview-heading">{t("docs-version-preview")}</h3>
+            <a href={previewHref} aria-current="page" class="docs-version-option is-selected" data-channel="preview">
+              <span class="docs-version-option-main"><strong>{`v${sitePackage.version}`}</strong><small>{t("docs-version-preview-description")}</small></span>
+              <span class="docs-version-badge is-preview">{t("docs-version-preview")}</span>
+            </a>
+          </section>}
+          {canaryHref && <section class="docs-version-group" aria-labelledby="docs-canary-heading">
+            <h3 id="docs-canary-heading">{t("docs-version-canary")}</h3>
+            <a href={canaryHref} aria-current={!isPreviewChannel && route.version === canaryVersionId ? "page" : undefined} class:list={["docs-version-option", { "is-selected": !isPreviewChannel && route.version === canaryVersionId }]} data-channel="canary">
+              <span class="docs-version-option-main"><strong>{canaryVersion}</strong><small>{t("docs-version-canary-description")}</small></span>
+              <span class="docs-version-badge is-canary">{t("docs-version-canary")}</span>
+            </a>
+          </section>}
+          <section class="docs-version-group" aria-labelledby="docs-stable-heading">
+            <h3 id="docs-stable-heading">{t("docs-version-stable")}</h3>
+            {stableVersions.flatMap((version) => {
+              const page = docs.counterpart(route, version.id, route.locale);
+              const counterpart = docs.routeForPage(page);
+              const versionHome = docs.routes.find((item) =>
+                item.version === version.id &&
+                item.locale === route.locale &&
+                item.path.split("/").filter(Boolean).length <= 1
+              ) ?? docs.routes.find((item) =>
+                item.version === version.id &&
+                item.locale === docs.manifest.default_locale &&
+                item.path.split("/").filter(Boolean).length <= 1
+              );
+              const target = counterpart ?? versionHome;
+              if (!target) return [];
+              const selected = route.version === version.id;
+              return [<a href={docsPath(target.path)} aria-current={selected ? "page" : undefined} class:list={["docs-version-option", { "is-selected": selected }]} data-channel="stable">
+                <span class="docs-version-option-main"><strong>{version.id}</strong><small>{t("docs-version-stable-description")}</small></span>
+                <span class="docs-version-badge is-stable">{t("docs-version-stable")}</span>
+              </a>];
+            })}
+          </section>
+        </div>
+      </section>
+    </dialog>
 
     <dialog id="docs-search-dialog" data-version={route.version} data-locale={route.locale} data-docs-base="/docs" class="docs-search-dialog" aria-labelledby="docs-search-heading">
       <section class="docs-search-panel">
@@ -338,5 +410,6 @@ const content = renderDocument(
 
   <script>
     import "../scripts/docs-search";
+    import "../scripts/docs-version-modal";
   </script>
 </SiteLayout>

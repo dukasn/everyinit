@@ -26,12 +26,9 @@ tasks:
             - path: "apps/everyinit/package.json"
               match: '"version":\s*"${previous_version}"'
               write: '"version": "${version}"'
-            - path: "docs/.evin/module.flow"
-              match: 'id:\s*v${previous_version}'
-              write: 'id: v${version}'
-            - path: "docs/.evin/module.flow"
-              match: 'latest_version:\s*v${previous_version}'
-              write: 'latest_version: v${version}'
+            - path: "docs/.evin/version-channels.json"
+              match: '"version":\s*"${previous_version}"'
+              write: '"version": "${version}"'
           git:
             commit: true
             tag: true
@@ -71,7 +68,7 @@ tasks:
       - run: git add crates/evin/assets/config-catalog.json crates/esh/assets/builtins-catalog.json
       - run: git add editors/vscode/package.json
       - run: git add packages/everyinit/package.json apps/everyinit/package.json
-      - run: git add docs/.evin/module.flow
+      - run: git add docs/.evin/module.flow docs/.evin/version-channels.json
       - uses: evin/git-release@v1
         with:
           stage: existing

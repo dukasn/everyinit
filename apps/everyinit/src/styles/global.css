@@ -354,6 +354,178 @@ input {
   visibility: hidden;
 }
 
+.docs-version-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2.25rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--color-line);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-moss);
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+.docs-version-trigger:hover,
+.docs-version-trigger:focus-visible {
+  border-color: color-mix(in srgb, var(--accent-strong) 45%, var(--color-line));
+  background: color-mix(in srgb, var(--color-lime) 18%, var(--color-surface));
+  color: var(--color-ink);
+}
+.docs-version-trigger:focus-visible,
+.docs-version-close:focus-visible,
+.docs-version-option:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+.docs-version-current {
+  color: var(--color-ink);
+  font-size: 0.72rem;
+  font-weight: 650;
+}
+.docs-version-channel {
+  padding: 0.16rem 0.35rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent-strong) 14%, var(--color-surface));
+  color: var(--color-moss);
+  font-size: 0.58rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.docs-version-dialog {
+  position: fixed;
+  inset: 0;
+  width: min(38rem, calc(100vw - 2rem));
+  max-width: none;
+  max-height: min(82dvh, 48rem);
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-line);
+  border-radius: 1rem;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  box-shadow: 0 24px 80px rgb(16 25 18 / 24%);
+}
+.docs-version-dialog::backdrop {
+  background: rgb(16 25 18 / 58%);
+  backdrop-filter: blur(3px);
+}
+.docs-version-panel {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  max-height: min(82dvh, 48rem);
+}
+.docs-version-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.2rem 1.4rem 1rem;
+  border-bottom: 1px solid var(--color-line);
+}
+.docs-version-eyebrow {
+  margin: 0 0 0.25rem;
+  color: var(--color-moss);
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.docs-version-header h2 {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 650;
+}
+.docs-version-close {
+  display: grid;
+  width: 2.2rem;
+  height: 2.2rem;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid var(--color-line);
+  border-radius: 999px;
+  background: var(--color-paper);
+  color: var(--color-moss);
+  cursor: pointer;
+  font-size: 1.35rem;
+  line-height: 1;
+}
+.docs-version-content {
+  display: grid;
+  gap: 1.1rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1rem 1.1rem 1.25rem;
+}
+.docs-version-group h3 {
+  margin: 0 0 0.35rem;
+  padding: 0 0.3rem;
+  color: var(--color-moss);
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.docs-version-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 3.5rem;
+  margin-top: 0.25rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 0.7rem;
+  color: var(--color-ink);
+  text-decoration: none;
+}
+.docs-version-option:hover,
+.docs-version-option.is-selected {
+  background: color-mix(in srgb, var(--color-lime) 24%, var(--color-surface));
+}
+.docs-version-option.is-selected {
+  box-shadow: inset 3px 0 var(--accent-strong);
+}
+.docs-version-option-main {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+.docs-version-option-main strong {
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+.docs-version-option-main small {
+  color: var(--color-moss);
+  font-size: 0.68rem;
+  line-height: 1.4;
+}
+.docs-version-badge {
+  flex: 0 0 auto;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--color-line);
+  border-radius: 999px;
+  color: var(--color-moss);
+  font-size: 0.62rem;
+  font-weight: 700;
+}
+.docs-version-badge.is-canary {
+  border-color: color-mix(in srgb, var(--accent-strong) 45%, var(--color-line));
+  background: color-mix(in srgb, var(--color-lime) 18%, var(--color-surface));
+  color: var(--color-ink);
+}
+.docs-version-badge.is-preview {
+  border-color: color-mix(in srgb, #b88636 45%, var(--color-line));
+  background: color-mix(in srgb, #f2dba7 35%, var(--color-surface));
+  color: #74531f;
+}
+
 .docs-variant {
   position: relative;
   color: var(--color-moss);
@@ -1073,6 +1245,31 @@ input {
   }
   .docs-index-main .doc-content #start-here + ul {
     grid-template-columns: 1fr;
+  }
+  .docs-version-trigger {
+    gap: 0.3rem;
+    min-height: 2.125rem;
+    padding: 0 0.45rem;
+  }
+  .docs-version-current {
+    font-size: 0.68rem;
+  }
+  .docs-version-channel {
+    font-size: 0.52rem;
+  }
+  .docs-version-dialog {
+    width: calc(100vw - 1rem);
+    max-height: min(88dvh, 48rem);
+    border-radius: 0.85rem;
+  }
+  .docs-version-panel {
+    max-height: min(88dvh, 48rem);
+  }
+  .docs-version-header {
+    padding: 1rem 1rem 0.85rem;
+  }
+  .docs-version-content {
+    padding: 0.8rem 0.7rem 1rem;
   }
 }
 

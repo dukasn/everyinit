@@ -52,11 +52,11 @@ tasks:
         with:
           source_dir: docs
           out: dist/docs-data
-          exclude: [esh-posix-compatibility-report.md]
+          exclude: [esh-posix-compatibility-report.md, versions/**, 90.metrics.md]
           strict_filenames: true
           versions:
             - id: v0.2.4
+              source_dir: docs/versions/v0.2.4
+            - id: canary
               source_dir: docs
-            - id: v0.3.4
-              source_dir: docs
-          latest_version: v0.3.4
+          latest_version: canary

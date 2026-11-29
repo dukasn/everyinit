@@ -219,6 +219,23 @@ fn automation_only_publishes_merged_proposals_after_ci() {
     let bump = &tasks["tasks"]["bump"]["steps"][0]["with"];
     assert_eq!(bump["initial_version"].as_str(), Some("0.1.0"));
     assert!(bump["cargo_pre_1_0"].is_null());
+    let release_files = bump["files"].as_sequence().unwrap();
+    let canary_version_update = release_files
+        .iter()
+        .find(|file| file["path"].as_str() == Some("docs/.evin/version-channels.json"))
+        .expect("release proposals must advance the displayed Canary version");
+    assert!(
+        canary_version_update["match"]
+            .as_str()
+            .unwrap()
+            .contains("${previous_version}")
+    );
+    assert!(
+        canary_version_update["write"]
+            .as_str()
+            .unwrap()
+            .contains("${version}")
+    );
     assert_eq!(
         flow(".evin/policy.json")["releases"]["versioning"]["strategy"].as_str(),
         Some("cargo")
@@ -233,6 +250,7 @@ fn automation_only_publishes_merged_proposals_after_ci() {
     assert!(git["tag"].is_null(), "never tag an unmerged proposal");
     assert_eq!(git["enabled"].as_str(), Some("${release:bump.changed}"));
     assert!(proposal.contains("evin/review-request@v1"));
+    assert!(proposal.contains("git add docs/.evin/module.flow docs/.evin/version-channels.json"));
     assert!(artifacts.contains("evin/package-deb@v1"));
     assert!(artifacts.contains("evin/package-arch@v1"));
     let notes = &flow(".evin/release/artifacts.flow")["tasks"]["notes"]["steps"][0]["with"];

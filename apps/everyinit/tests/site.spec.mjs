@@ -327,6 +327,13 @@ test("home and documentation pages publish canonical crawler metadata", async ({
 
   await page.goto("/docs/v0.2.4/book/installation/");
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex, follow");
+  await expect(page.locator("main h1")).toHaveText("Install Evin");
+  await expect(page.locator(".doc-content")).toContainText(
+    "The supported local development platform is Linux.",
+  );
+  await expect(
+    page.locator(".doc-content a").filter({ hasText: "first workflow" }).first(),
+  ).toHaveAttribute("href", "/docs/v0.2.4/book/first-workflow/");
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
     "href",
     "https://everyinit.dev/docs/book/installation/",
@@ -370,11 +377,11 @@ test("the docs site renders generated routes and manifest selectors", async ({ p
     ),
   ).toBe("#15241b");
   await expect(page.locator(".doc-content figure.diagram img")).toHaveCount(0);
-  const latestVersion = (await page.locator("header details summary").first().innerText()).match(
+  const latestVersion = (await page.locator("#docs-version-open").innerText()).match(
     /v\d+\.\d+\.\d+/,
   )?.[0];
   expect(latestVersion).toBeDefined();
-  await expect(page.locator("header details summary").nth(1)).toContainText("en");
+  await expect(page.locator("header .docs-variant summary")).toContainText("en");
   await expect(page.locator(".docs-sidebar-heading", { hasText: "Guides" })).toBeVisible();
 
   await page.goto("/docs/book/installation/");
@@ -451,10 +458,26 @@ test("the docs site renders generated routes and manifest selectors", async ({ p
   await expect(page).toHaveURL(/\/docs\/$/);
   await expect(page.locator("main h1")).toHaveText("Everyinit");
   await page.goto("/docs/book/installation/");
-  await page.locator(".docs-variant summary").first().click();
-  await expect(page.locator(".docs-variant-menu").first()).toBeVisible();
-  await expect(page.locator(".docs-variant-option.is-selected").first()).toContainText(
-    latestVersion,
+  await page.locator("#docs-version-open").click();
+  const versionDialog = page.locator("#docs-version-dialog");
+  await expect(versionDialog).toBeVisible();
+  await expect(versionDialog.locator('[data-channel="canary"]')).toContainText(latestVersion);
+  await expect(versionDialog.locator('[data-channel="stable"]')).toContainText("v0.2.4");
+  if (process.env.PUBLIC_DOCS_CHANNEL === "preview") {
+    await expect(versionDialog.locator('[data-channel="preview"]')).toBeVisible();
+    await expect(versionDialog).toHaveAttribute("data-current-channel", "preview");
+    await expect(versionDialog.locator('[data-channel="preview"]')).toContainText(/v\d+\.\d+\.\d+/);
+    await expect(versionDialog.locator('[data-channel="canary"]')).toHaveAttribute(
+      "href",
+      "https://everyinit.dev/docs/book/installation/",
+    );
+  } else {
+    await expect(versionDialog.locator('[data-channel="preview"]')).toHaveCount(0);
+    await expect(versionDialog).toHaveAttribute("data-current-channel", "canary");
+  }
+  await expect(versionDialog.locator('[data-channel="stable"]')).toHaveAttribute(
+    "href",
+    "/docs/v0.2.4/book/installation/",
   );
   await page.goto("/install/");
   await expect(page).toHaveURL(/\/docs\/book\/installation\/$/);
