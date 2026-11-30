@@ -25,7 +25,7 @@ for FILE_PATH in $(glob "$RELEASE_DIRECTORY/*"); do
     SHA256SUMS|SHA256SUMS.*|release-key.pub)
       continue
       ;;
-    *.tar.gz|*.deb|*.apk|*.pkg.tar.zst|*.vsix)
+    *.tar.gz|*.deb|*.apk|*.pkg.tar.zst|*.rpm|*.vsix)
       printf '%s\n' "$FILE" >> "$PACKAGE_LIST"
       ;;
   esac
