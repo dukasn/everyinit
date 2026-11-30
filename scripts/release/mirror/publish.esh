@@ -66,6 +66,19 @@ for BINARY in evin esh; do
   assert [ "$(json -g name "$RELEASE")" = "$BINARY" ] "$BINARY release metadata does not match $CHANNEL $VERSION"
   assert [ "$(json -g version "$RELEASE")" = "$VERSION" ] "$BINARY release metadata does not match $CHANNEL $VERSION"
   assert [ "$(json -g channel "$RELEASE")" = "$CHANNEL" ] "$BINARY release metadata does not match $CHANNEL $VERSION"
+  assert [ "$(json -g artifacts[0].filename "$RELEASE")" = "$BINARY-v$VERSION-x86_64-unknown-linux-musl.tar.gz" ] "$BINARY release metadata does not include its canonical Linux archive"
+  INDEX=0
+  while test "$INDEX" -le 4; do
+    if ARTIFACT="$(json -g "artifacts[$INDEX].filename" "$RELEASE")"; then
+      DIGEST="$(json -g "artifacts[$INDEX].sha256" "$RELEASE")"
+      assert "echo '$ARTIFACT' | grep -Eq '^[A-Za-z0-9][A-Za-z0-9.+_~-]*\\.(tar\\.gz|deb|apk|rpm|pkg\\.tar\\.zst)$'" -- "$BINARY release metadata contains an unsafe artifact filename"
+      assert "echo '$DIGEST' | grep -Eq '^[0-9a-f]{64}$'" -- "$BINARY release metadata contains an invalid artifact digest"
+      assert [ -f "$DIRECTORY/$ARTIFACT" ] "$BINARY mirror artifact is missing: $ARTIFACT"
+      assert "grep -Fqx '$DIGEST  $ARTIFACT' '$DIRECTORY/SHA256SUMS'" -- "$BINARY mirror checksum manifest is missing $ARTIFACT"
+      assert [ "$(sha256sum "$DIRECTORY/$ARTIFACT" | cut -d ' ' -f 1)" = "$DIGEST" ] "$BINARY mirror artifact digest does not match metadata: $ARTIFACT"
+    fi
+    INDEX=$((INDEX + 1))
+  done
   COMMIT="$(json -g git_commit "$RELEASE")"
   if test -n "$SOURCE_COMMIT"; then assert [ "$COMMIT" = "$SOURCE_COMMIT" ] "$CHANNEL channel pointer and both binary manifests must identify one source commit"; fi
   SOURCE_COMMIT="$COMMIT"

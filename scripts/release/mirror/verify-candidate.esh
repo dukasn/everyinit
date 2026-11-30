@@ -66,6 +66,30 @@ for BINARY in evin esh; do
   assert [ "$(json -g artifacts[0].sha256 "$RELEASE")" = "$DIGEST" ] "$BINARY release metadata does not describe the fetched archive"
   mkdir -p "crates/$BINARY/dist/github"
   cp "$ARCHIVE" "crates/$BINARY/dist/github/$FILENAME"
+  INDEX=1
+  while test "$INDEX" -le 4; do
+    if ARTIFACT="$(json -g "artifacts[$INDEX].filename" "$RELEASE")"; then
+      EXPECTED_DIGEST="$(json -g "artifacts[$INDEX].sha256" "$RELEASE")"
+      FORMAT="$(json -g "artifacts[$INDEX].format" "$RELEASE")"
+      case "$FORMAT" in
+        deb|apk|arch|rpm)
+          ;;
+        *)
+          echo "$BINARY release metadata contains an unsupported package format: $FORMAT" >&2
+          exit 1
+          ;;
+      esac
+      assert "echo '$ARTIFACT' | grep -Eq '^[A-Za-z0-9][A-Za-z0-9.+_~-]*\\.(deb|apk|rpm|pkg\\.tar\\.zst)$'" -- "release metadata contains an unsafe artifact filename"
+      assert "echo '$EXPECTED_DIGEST' | grep -Eq '^[0-9a-f]{64}$'" -- "release metadata contains an invalid artifact digest"
+      PACKAGE="$TEMPORARY_DIRECTORY/$ARTIFACT"
+      curl -fsSL --max-redirs 0 "$ROOT_URL/$ARTIFACT" -o "$PACKAGE"
+      PACKAGE_DIGEST="$(sha256sum "$PACKAGE" | cut -d ' ' -f 1)"
+      assert [ "$PACKAGE_DIGEST" = "$EXPECTED_DIGEST" ] "$ARTIFACT does not match release metadata"
+      assert "grep -Fqx '$EXPECTED_DIGEST  $ARTIFACT' '$CHECKSUMS'" -- "$ARTIFACT is missing from the signed checksum manifest"
+      cp "$PACKAGE" "crates/$BINARY/dist/github/$ARTIFACT"
+    fi
+    INDEX=$((INDEX + 1))
+  done
 done
 
 if test "$POINTER_FLAG" = --check-pointer; then

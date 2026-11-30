@@ -138,6 +138,7 @@ home-install-verify = Verify release signatures
 home-install-releases = Versioned releases
 home-install-linux = Linux x86_64
 home-install-downloads = CLI downloads ↗
+home-install-release-assets = GitHub release assets
 home-install-macos = macOS
 home-install-windows = Windows
 home-install-unavailable = Not available

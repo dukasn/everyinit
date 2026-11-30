@@ -499,12 +499,18 @@ async fn publish_mirror_uploads_only_the_requested_release_objects() {
             b"archive",
         )
         .unwrap();
-        fs::write(directory.join("SHA256SUMS"), "digest  archive\n").unwrap();
+        fs::write(
+            directory.join("SHA256SUMS"),
+            format!(
+                "0eb3e36bfb24dcd9bb1d1bece1531216b59539a8fde17ee80224af0653c92aa3  {binary}-v1.2.3-x86_64-unknown-linux-musl.tar.gz\n"
+            ),
+        )
+        .unwrap();
         fs::write(directory.join("SHA256SUMS.sig"), "signature\n").unwrap();
         fs::write(
             directory.join("release.json"),
             format!(
-                "{{\"name\":\"{binary}\",\"version\":\"1.2.3\",\"channel\":\"canary\",\"git_commit\":\"0123456789abcdef0123456789abcdef01234567\"}}\n"
+                "{{\"name\":\"{binary}\",\"version\":\"1.2.3\",\"channel\":\"canary\",\"git_commit\":\"0123456789abcdef0123456789abcdef01234567\",\"artifacts\":[{{\"filename\":\"{binary}-v1.2.3-x86_64-unknown-linux-musl.tar.gz\",\"format\":\"tar.gz\",\"sha256\":\"0eb3e36bfb24dcd9bb1d1bece1531216b59539a8fde17ee80224af0653c92aa3\"}}]}}\n"
             ),
         )
         .unwrap();

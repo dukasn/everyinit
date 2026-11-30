@@ -15,8 +15,8 @@
 
 set -e
 
-assert [ "$#" -ge 4 ] "usage: metadata.esh <evin|esh> <canary> <version> <target> [output-root] [archive-root]"
-assert [ "$#" -le 6 ] "usage: metadata.esh <evin|esh> <canary> <version> <target> [output-root] [archive-root]"
+assert [ "$#" -ge 4 ] "usage: metadata.esh <evin|esh> <canary> <version> <target> [output-root] [archive-root] [package-root]"
+assert [ "$#" -le 7 ] "usage: metadata.esh <evin|esh> <canary> <version> <target> [output-root] [archive-root] [package-root]"
 BINARY="$1"
 CHANNEL="$2"
 VERSION="$3"
@@ -24,6 +24,8 @@ TARGET="$4"
 OUTPUT_ROOT="${5:-dist/mirror}"
 ARCHIVE_ROOT="$6"
 if test -z "$ARCHIVE_ROOT"; then ARCHIVE_ROOT="${RELEASE_ARCHIVE_ROOT:-dist}"; fi
+PACKAGE_ROOT="$7"
+if test -z "$PACKAGE_ROOT"; then PACKAGE_ROOT="$ARCHIVE_ROOT"; fi
 case "$BINARY" in
   evin|esh)
     ;;
@@ -58,15 +60,63 @@ FILENAME="$BINARY-v$VERSION-$TARGET.tar.gz"
 ARCHIVE_PATH="$ARCHIVE_ROOT/$FILENAME"
 OUTPUT_DIRECTORY="$OUTPUT_ROOT/$BINARY/$CHANNEL/v$VERSION"
 assert [ -f "$ARCHIVE_PATH" ] "release archive not found: $ARCHIVE_PATH"
-DIGEST="$(sha256sum "$ARCHIVE_PATH" | cut -d ' ' -f 1)"
 if test -n "$RELEASE_COMMIT"; then COMMIT="$RELEASE_COMMIT"; else COMMIT="$(git rev-parse HEAD)"; fi
 assert "echo '$COMMIT' | grep -Eq '^[0-9a-f]{40,64}$'" -- "could not resolve release commit"
-SIZE="$(stat -c %s "$ARCHIVE_PATH")"
 
 mkdir -p "$OUTPUT_DIRECTORY"
-cp "$ARCHIVE_PATH" "$OUTPUT_DIRECTORY/$FILENAME"
-printf '%s  %s\n' "$DIGEST" "$FILENAME" > "$OUTPUT_DIRECTORY/SHA256SUMS"
-printf '{\n  "name": "%s",\n  "version": "%s",\n  "channel": "%s",\n  "released_at": "%s",\n  "git_commit": "%s",\n  "artifacts": [\n    {\n      "filename": "%s",\n      "os": "linux",\n      "arch": "x86_64",\n      "target": "%s",\n      "size": %s,\n      "sha256": "%s"\n    }\n  ]\n}\n' "$BINARY" "$VERSION" "$CHANNEL" "$(date -u +%Y-%m-%dT%H:%M:%S%.3fZ)" "$COMMIT" "$FILENAME" "$TARGET" "$SIZE" "$DIGEST" > "$OUTPUT_DIRECTORY/release.json"
+CHECKSUMS="$OUTPUT_DIRECTORY/SHA256SUMS"
+MANIFEST="$OUTPUT_DIRECTORY/release.json"
+rm -f "$CHECKSUMS"
+printf '{\n  "name": "%s",\n  "version": "%s",\n  "channel": "%s",\n  "released_at": "%s",\n  "git_commit": "%s",\n  "artifacts": [\n' \
+  "$BINARY" "$VERSION" "$CHANNEL" "$(date -u +%Y-%m-%dT%H:%M:%S%.3fZ)" "$COMMIT" > "$MANIFEST"
+
+ARTIFACT_COUNT=0
+for SOURCE_PATH in "$ARCHIVE_PATH"; do
+  ARTIFACT="$(basename "$SOURCE_PATH")"
+  DIGEST="$(sha256sum "$SOURCE_PATH" | cut -d ' ' -f 1)"
+  SIZE="$(stat -c %s "$SOURCE_PATH")"
+  cp "$SOURCE_PATH" "$OUTPUT_DIRECTORY/$ARTIFACT"
+  printf '%s  %s\n' "$DIGEST" "$ARTIFACT" >> "$CHECKSUMS"
+  printf '    {\n      "filename": "%s",\n      "format": "tar.gz",\n      "os": "linux",\n      "arch": "x86_64",\n      "target": "%s",\n      "size": %s,\n      "sha256": "%s"\n    }' "$ARTIFACT" "$TARGET" "$SIZE" "$DIGEST" >> "$MANIFEST"
+  ARTIFACT_COUNT=1
+done
+
+RPM_VERSION="$(echo "$VERSION" | sed 's/-/~/')"
+for SOURCE_PATH in $(glob "$PACKAGE_ROOT/$BINARY*"); do
+  if ! test -f "$SOURCE_PATH"; then continue; fi
+  ARTIFACT="$(basename "$SOURCE_PATH")"
+  FORMAT=""
+  case "$ARTIFACT" in
+    *.deb)
+      FORMAT=deb
+      assert "echo '$ARTIFACT' | grep -Eq '^${BINARY}_${VERSION}-[1-9][0-9]*_amd64\\.deb$'" -- "invalid Debian package filename: $ARTIFACT"
+      ;;
+    *.pkg.tar.zst)
+      FORMAT=arch
+      assert "echo '$ARTIFACT' | grep -Eq '^${BINARY}-${VERSION}-[1-9][0-9]*-x86_64\\.pkg\\.tar\\.zst$'" -- "invalid Arch package filename: $ARTIFACT"
+      ;;
+    *.rpm)
+      FORMAT=rpm
+      assert "echo '$ARTIFACT' | grep -Eq '^${BINARY}-${RPM_VERSION}-[1-9][0-9]*\\.x86_64\\.rpm$'" -- "invalid RPM package filename: $ARTIFACT"
+      ;;
+    *.apk)
+      FORMAT=apk
+      assert "echo '$ARTIFACT' | grep -Eq '^${BINARY}-${VERSION}-r[1-9][0-9]*\\.apk$'" -- "invalid APK package filename: $ARTIFACT"
+      ;;
+    *)
+      continue
+      ;;
+  esac
+  DIGEST="$(sha256sum "$SOURCE_PATH" | cut -d ' ' -f 1)"
+  SIZE="$(stat -c %s "$SOURCE_PATH")"
+  cp "$SOURCE_PATH" "$OUTPUT_DIRECTORY/$ARTIFACT"
+  printf '%s  %s\n' "$DIGEST" "$ARTIFACT" >> "$CHECKSUMS"
+  if test "$ARTIFACT_COUNT" -gt 0; then printf ',\n' >> "$MANIFEST"; fi
+  printf '    {\n      "filename": "%s",\n      "format": "%s",\n      "os": "linux",\n      "arch": "x86_64",\n      "size": %s,\n      "sha256": "%s"\n    }' "$ARTIFACT" "$FORMAT" "$SIZE" "$DIGEST" >> "$MANIFEST"
+  ARTIFACT_COUNT=$((ARTIFACT_COUNT + 1))
+done
+printf '\n  ]\n}\n' >> "$MANIFEST"
+
 crypto --sign --key "$RELEASE_SIGNING_KEY_FILE" "$OUTPUT_DIRECTORY/SHA256SUMS" > "$OUTPUT_DIRECTORY/SHA256SUMS.raw.sig"
 crypto --verify --pubkey infra/get/release-key.pub --sig "$OUTPUT_DIRECTORY/SHA256SUMS.raw.sig" "$OUTPUT_DIRECTORY/SHA256SUMS"
 base64 "$OUTPUT_DIRECTORY/SHA256SUMS.raw.sig" > "$OUTPUT_DIRECTORY/SHA256SUMS.sig"
