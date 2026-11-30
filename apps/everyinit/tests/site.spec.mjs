@@ -166,6 +166,118 @@ test("the project home presents Evin and links to current installation instructi
   }
 });
 
+test("the home downloads section renders mirrored Linux package links and disabled OS columns", async ({
+  page,
+}) => {
+  await page.route("https://dl.everyinit.dev/**", async (route) => {
+    await route.abort();
+  });
+  await page.goto("/");
+
+  const downloads = page.locator("#downloads");
+  await expect(downloads.getByRole("heading", { name: "Linux x86_64" })).toBeVisible();
+  await expect(downloads.locator("[data-release-channel]")).toHaveText("canary");
+  for (const binary of ["evin", "esh"]) {
+    const fallback = downloads.locator(`[data-package-links="${binary}"] [data-fallback-link]`);
+    await expect(fallback).toContainText("GitHub release assets");
+    await expect(fallback).toHaveAttribute(
+      "href",
+      "https://github.com/dukasn/everyinit/releases/latest",
+    );
+  }
+  const disabledColumns = downloads.locator('[aria-disabled="true"]');
+  await expect(disabledColumns).toHaveCount(2);
+  await expect(disabledColumns.nth(0)).toContainText("macOS");
+  await expect(disabledColumns.nth(0)).toContainText("Not available");
+  await expect(disabledColumns.nth(1)).toContainText("Windows");
+  await expect(disabledColumns.nth(1)).toContainText("Not available");
+
+  await page.unroute("https://dl.everyinit.dev/**");
+  await page.route("https://dl.everyinit.dev/**", async (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname === "/canary.json") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          channel: "canary",
+          version: "0.3.5",
+          binaries: {
+            evin: {
+              version: "0.3.5",
+              release_url: "https://dl.everyinit.dev/evin/canary/v0.3.5/release.json",
+            },
+            esh: {
+              version: "0.3.5",
+              release_url: "https://dl.everyinit.dev/esh/canary/v0.3.5/release.json",
+            },
+          },
+        }),
+      });
+      return;
+    }
+    const match = pathname.match(/^\/(evin|esh)\/canary\/v0\.3\.5\/release\.json$/);
+    if (match) {
+      const binary = match[1];
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          name: binary,
+          version: "0.3.5",
+          channel: "canary",
+          artifacts: [
+            {
+              filename: `${binary}-0.3.5-1-x86_64.pkg.tar.zst`,
+              format: "arch",
+              sha256: "a".repeat(64),
+            },
+            {
+              filename: `${binary}-v0.3.5-x86_64-unknown-linux-musl.tar.gz`,
+              format: "tar.gz",
+              sha256: "b".repeat(64),
+            },
+            {
+              filename: `${binary}_0.3.5-1_amd64.deb`,
+              format: "deb",
+              sha256: "c".repeat(64),
+            },
+            {
+              filename: `${binary}-0.3.5-r1.apk`,
+              format: "apk",
+              sha256: "d".repeat(64),
+            },
+            {
+              filename: `${binary}-0.3.5-1.x86_64.rpm`,
+              format: "rpm",
+              sha256: "e".repeat(64),
+            },
+          ],
+        }),
+      });
+      return;
+    }
+    await route.fulfill({ status: 404 });
+  });
+
+  await page.goto("/");
+  await expect(downloads.locator("[data-release-channel]")).toHaveText("v0.3.5 / canary");
+  for (const binary of ["evin", "esh"]) {
+    const links = downloads.locator(`[data-package-links="${binary}"] a`);
+    await expect(links).toHaveText(["Tarball", "Debian", "RPM", "Alpine", "Arch Linux"]);
+    await expect(links.nth(1)).toHaveAttribute(
+      "href",
+      `https://dl.everyinit.dev/${binary}/canary/v0.3.5/${binary}_0.3.5-1_amd64.deb`,
+    );
+    await expect(links.nth(1)).toHaveAttribute("title", `${binary}_0.3.5-1_amd64.deb`);
+  }
+
+  for (const width of [320, 768, 1024, 1366]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectNoHorizontalOverflow(page);
+  }
+});
+
 test("the home navigation menus work with pointer, keyboard, and touch layouts", async ({
   page,
 }) => {

@@ -119,6 +119,16 @@ const projects = [
     link: t("home-project-web-link"),
   },
 ];
+
+const downloadFormats = {
+  "tar.gz": t("home-install-format-tarball"),
+  deb: t("home-install-format-deb"),
+  rpm: t("home-install-format-rpm"),
+  apk: t("home-install-format-apk"),
+  arch: t("home-install-format-arch"),
+};
+
+const disabledPlatforms = [t("home-install-macos"), t("home-install-windows")];
 ---
 
 <SiteLayout
@@ -360,9 +370,16 @@ const projects = [
       </div>
     </section>
 
-    <section class="mx-auto max-w-7xl px-5 pb-20 sm:px-8 sm:pb-24 lg:px-12 lg:pb-28">
-      <div class="overflow-hidden rounded-[2rem] bg-ink text-paper">
-        <div class="grid gap-10 p-7 sm:p-10 lg:grid-cols-[1fr_auto] lg:items-end lg:p-14">
+    <section
+      id="downloads"
+      class="mx-auto max-w-7xl px-5 pb-20 sm:px-8 sm:pb-24 lg:px-12 lg:pb-28"
+    >
+      <div
+        class="overflow-hidden rounded-[2rem] border border-white/10 bg-[radial-gradient(70%_95%_at_100%_0%,color-mix(in_srgb,var(--color-lime)_9%,transparent)_0%,transparent_65%)] bg-ink text-paper shadow-[0_28px_80px_-36px_rgba(16,25,18,.48)]"
+      >
+        <div
+          class="grid gap-10 p-7 sm:p-10 lg:grid-cols-[1fr_auto] lg:items-center lg:gap-14 lg:p-14"
+        >
           <div class="max-w-2xl">
             <p class="text-xs font-semibold uppercase tracking-[.16em] text-lime/85">
               {t("home-install-eyebrow")}
@@ -370,15 +387,22 @@ const projects = [
             <h2 class="mt-5 text-4xl font-semibold leading-tight tracking-[-.055em] sm:text-5xl">
               {t("home-install-title")}
             </h2>
-            <p class="mt-5 max-w-xl leading-7 text-[#b5c0b1]">{t("home-install-description")}</p>
+            <p class="mt-5 max-w-xl leading-7 text-paper/72">{t("home-install-description")}</p>
             <a
               href="/docs/book/installation/#verify-a-release"
-              class="mt-5 inline-flex items-center gap-1.5 text-xs font-semibold text-lime underline decoration-lime/45 underline-offset-4 hover:text-white"
+              class="group mt-5 inline-flex items-center gap-1.5 text-xs font-semibold text-lime transition hover:text-paper"
             >
-              {t("home-install-verify")} <span aria-hidden="true">↗</span>
+              <span
+                class="underline decoration-lime/45 underline-offset-4 transition group-hover:decoration-paper/70"
+                >{t("home-install-verify")}</span
+              >
+              <span
+                class="motion-safe:transition-transform motion-safe:duration-200 group-hover:translate-x-0.5"
+                aria-hidden="true">↗</span
+              >
             </a>
           </div>
-          <div class="flex flex-col gap-3 sm:flex-row lg:flex-col">
+          <div class="flex flex-col gap-3 sm:flex-row lg:min-w-52 lg:flex-col">
             <a
               href="/docs/book/installation/"
               class="group inline-flex items-center justify-center gap-3 rounded-full bg-lime px-6 py-4 text-sm font-semibold text-ink transition hover:brightness-105 active:scale-[.98]"
@@ -390,51 +414,103 @@ const projects = [
             >
             <a
               href="https://github.com/dukasn/everyinit/releases"
-              class="inline-flex items-center justify-center gap-3 rounded-full border border-white/20 px-6 py-4 text-sm font-semibold text-paper transition hover:bg-white/10"
-              >{t("home-install-releases")} <span aria-hidden="true">↗</span></a
+              class="group inline-flex items-center justify-center gap-3 rounded-full border border-white/18 bg-white/[0.03] px-6 py-4 text-sm font-semibold text-paper transition hover:border-white/32 hover:bg-white/[0.08] active:scale-[.98]"
+              >{t("home-install-releases")}
+              <span
+                class="text-paper/65 motion-safe:transition-transform motion-safe:duration-200 group-hover:translate-x-0.5 group-hover:text-paper"
+                aria-hidden="true">↗</span
+              ></a
             >
           </div>
         </div>
+
         <div
-          class="grid divide-y divide-white/10 border-t border-white/10 text-sm sm:grid-cols-2 sm:divide-x sm:divide-y-0"
+          class="grid gap-px border-t border-white/10 bg-white/10 text-sm sm:grid-cols-2 lg:grid-cols-[1.6fr_.7fr_.7fr]"
         >
-          <div class="px-7 py-5 text-[#e0e8dc] sm:px-8 sm:col-span-2" data-linux-downloads>
-            <div class="flex items-center justify-between gap-3">
-              <span>{t("home-install-linux")}</span>
-              <span class="font-mono text-[10px] uppercase tracking-wide text-lime/85">
+          <div
+            class="bg-[linear-gradient(135deg,color-mix(in_srgb,var(--color-lime)_7%,var(--color-ink))_0%,color-mix(in_srgb,white_2%,var(--color-ink))_100%)] px-7 py-6 text-paper sm:col-span-2 sm:px-10 sm:py-7 lg:col-span-1 lg:py-8 lg:pl-14 lg:pr-10"
+            data-linux-downloads
+            data-format-labels={JSON.stringify(downloadFormats)}
+            data-version-template={t("home-install-downloads-version", { version: "__VERSION__" })}
+          >
+            <div class="flex items-baseline justify-between gap-4">
+              <div class="inline-flex items-center gap-2.5">
+                <span
+                  class="size-2 shrink-0 rounded-full bg-lime shadow-[0_0_10px_color-mix(in_srgb,var(--color-lime)_50%,transparent)]"
+                  aria-hidden="true"></span>
+                <h3 class="text-[15px] font-semibold tracking-tight text-paper">
+                  {t("home-install-linux")}
+                </h3>
+              </div>
+              <span
+                class="font-mono text-[11px] tracking-tight text-paper/55"
+                data-release-channel
+              >
                 {t("home-install-downloads")}
               </span>
             </div>
-            <div class="mt-4 grid gap-4 border-t border-white/10 pt-4 sm:grid-cols-2" aria-live="polite">
-              {[
-                ["evin", "Evin"],
-                ["esh", "ESH"],
-              ].map(([binary, label]) => (
-                <div class="flex flex-wrap items-center gap-x-3 gap-y-2" data-package-links={binary}>
-                  <span class="min-w-10 text-xs font-semibold text-[#b5c0b1]">{label}</span>
-                  <a
-                    class="text-xs text-lime underline decoration-lime/40 underline-offset-4 hover:text-white"
-                    href="https://github.com/dukasn/everyinit/releases/latest"
-                    data-fallback-link
-                  >
-                    {t("home-install-release-assets")}
-                  </a>
+
+            <dl
+              class="mt-4 divide-y divide-white/[0.08] border-t border-white/10"
+              aria-live="polite"
+            >
+              {
+                [
+                  ["evin", "Evin"],
+                  ["esh", "ESH"],
+                ].map(([binary, label]) => (
+                  <div class="grid grid-cols-[3rem_1fr] items-baseline gap-x-4 py-2.5 first:pt-3.5 last:pb-0 sm:grid-cols-[3.5rem_1fr]">
+                    <dt class="font-mono text-xs font-semibold tracking-tight text-paper/80">
+                      {label}
+                    </dt>
+                    <dd
+                      class="flex flex-wrap items-baseline gap-x-4 gap-y-1.5"
+                      data-package-links={binary}
+                    >
+                      <a
+                        class="group inline-flex items-center gap-1 text-[13px] font-medium text-lime transition-colors hover:text-paper focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime"
+                        href="https://github.com/dukasn/everyinit/releases/latest"
+                        data-fallback-link
+                      >
+                        <span
+                          class="underline decoration-lime/40 underline-offset-4 transition-colors group-hover:decoration-paper/70"
+                          >{t("home-install-release-assets")}</span
+                        >
+                        <span class="text-xs" aria-hidden="true">↗</span>
+                      </a>
+                    </dd>
+                  </div>
+                ))
+              }
+            </dl>
+          </div>
+
+          {
+            disabledPlatforms.map((platform, index) => (
+              <div
+                aria-disabled="true"
+                class:list={[
+                  "flex select-none items-center justify-between gap-4 bg-[repeating-linear-gradient(-45deg,transparent,transparent_8px,rgba(255,255,255,0.015)_8px,rgba(255,255,255,0.015)_9px)] bg-[color-mix(in_srgb,black_22%,var(--color-ink))] px-7 py-4.5 sm:py-5 lg:flex-col lg:items-stretch lg:justify-start lg:gap-0 lg:py-8",
+                  index === 0
+                    ? "sm:pl-10 sm:pr-7 lg:px-8"
+                    : "sm:pl-7 sm:pr-10 lg:pl-8 lg:pr-14",
+                ]}
+              >
+                <div class="inline-flex items-center gap-2.5">
+                  <span
+                    class="size-2 shrink-0 rounded-full border border-white/18"
+                    aria-hidden="true"
+                  />
+                  <h3 class="text-[15px] font-medium tracking-tight text-paper/45">{platform}</h3>
                 </div>
-              ))}
-            </div>
-          </div>
-          <div class="flex items-center justify-between gap-3 px-7 py-5 text-[#bbc6b7] sm:px-8">
-            <span>{t("home-install-macos")}</span><span
-              class="font-mono text-[10px] uppercase tracking-wide text-[#819080]"
-              >{t("home-install-unavailable")}</span
-            >
-          </div>
-          <div class="flex items-center justify-between gap-3 px-7 py-5 text-[#bbc6b7] sm:px-8">
-            <span>{t("home-install-windows")}</span><span
-              class="font-mono text-[10px] uppercase tracking-wide text-[#819080]"
-              >{t("home-install-unavailable")}</span
-            >
-          </div>
+                <div class="lg:mt-4 lg:border-t lg:border-white/[0.06] lg:pt-3.5">
+                  <span class="block font-mono text-[10px] uppercase leading-5 tracking-[.12em] text-paper/32">
+                    {t("home-install-unavailable")}
+                  </span>
+                </div>
+              </div>
+            ))
+          }
         </div>
       </div>
     </section>
@@ -599,7 +675,12 @@ const projects = [
 
 <script>
   type ReleaseArtifact = { filename: string; format: string; sha256: string };
-  type ReleaseManifest = { name: string; version: string; channel: string; artifacts: ReleaseArtifact[] };
+  type ReleaseManifest = {
+    name: string;
+    version: string;
+    channel: string;
+    artifacts: ReleaseArtifact[];
+  };
   type ChannelPointer = {
     channel: string;
     version: string;
@@ -607,65 +688,116 @@ const projects = [
   };
 
   const mirrorOrigin = "https://dl.everyinit.dev";
-  const formats: Record<string, string> = {
+  const defaultFormats: Record<string, string> = {
     "tar.gz": "Tarball",
     deb: "Debian",
-    arch: "Arch Linux",
     rpm: "RPM",
     apk: "Alpine",
+    arch: "Arch Linux",
   };
+  const formatOrder = ["tar.gz", "deb", "rpm", "apk", "arch"];
+  const packageLinkClass =
+    "text-[13px] font-medium text-lime underline decoration-lime/40 underline-offset-4 transition-colors hover:text-paper hover:decoration-paper/70 focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime";
 
   function safeArtifact(filename: string): boolean {
     return /^[A-Za-z0-9][A-Za-z0-9.+_~-]*\.(?:deb|apk|rpm|pkg\.tar\.zst|tar\.gz)$/.test(filename);
   }
 
-  function appendArtifactLinks(container: HTMLElement, binary: string, manifest: ReleaseManifest) {
-    const fallback = container.querySelector("[data-fallback-link]");
-    const artifacts = manifest.artifacts.filter(
-      (artifact) => formats[artifact.format] && safeArtifact(artifact.filename),
-    );
-    if (artifacts.length === 0) return;
-
-    fallback?.remove();
-    for (const artifact of artifacts) {
-      const link = document.createElement("a");
-      link.className =
-        "text-xs text-lime underline decoration-lime/40 underline-offset-4 hover:text-white";
-      link.href = `${mirrorOrigin}/${binary}/canary/v${manifest.version}/${encodeURIComponent(artifact.filename)}`;
-      link.textContent = formats[artifact.format];
-      link.setAttribute("aria-label", `${binary} ${manifest.version} ${formats[artifact.format]} package`);
-      container.append(link);
+  function resolveFormats(section: HTMLElement | null): Record<string, string> {
+    if (!section?.dataset.formatLabels) return defaultFormats;
+    try {
+      const parsed = JSON.parse(section.dataset.formatLabels) as Record<string, unknown>;
+      const resolved: Record<string, string> = { ...defaultFormats };
+      for (const key of formatOrder) {
+        if (typeof parsed[key] === "string" && parsed[key].trim()) {
+          resolved[key] = parsed[key];
+        }
+      }
+      return resolved;
+    } catch {
+      return defaultFormats;
     }
   }
 
+  function appendArtifactLinks(
+    container: HTMLElement,
+    binary: string,
+    manifest: ReleaseManifest,
+    formats: Record<string, string>,
+  ): boolean {
+    const fallback = container.querySelector<HTMLAnchorElement>("[data-fallback-link]");
+    const artifacts = manifest.artifacts
+      .filter((artifact) => formats[artifact.format] && safeArtifact(artifact.filename))
+      .sort((left, right) => formatOrder.indexOf(left.format) - formatOrder.indexOf(right.format));
+    if (artifacts.length === 0) return false;
+
+    fallback?.remove();
+    for (const artifact of artifacts) {
+      const label = formats[artifact.format];
+      const link = document.createElement("a");
+      link.className = packageLinkClass;
+      link.href = `${mirrorOrigin}/${binary}/canary/v${manifest.version}/${encodeURIComponent(artifact.filename)}`;
+      link.textContent = label;
+      link.title = artifact.filename;
+      link.setAttribute("aria-label", `${binary} ${manifest.version} ${label} package`);
+      container.append(link);
+    }
+    return true;
+  }
+
   async function loadPackageLinks() {
+    const section = document.querySelector<HTMLElement>("[data-linux-downloads]");
     const containers = document.querySelectorAll<HTMLElement>("[data-package-links]");
     if (containers.length === 0) return;
+    const formats = resolveFormats(section);
 
     try {
       const pointerResponse = await fetch(`${mirrorOrigin}/canary.json`);
       if (!pointerResponse.ok) return;
       const pointer = (await pointerResponse.json()) as ChannelPointer;
-      if (pointer.channel !== "canary" || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(pointer.version)) return;
+      if (
+        pointer.channel !== "canary" ||
+        !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(pointer.version)
+      ) {
+        return;
+      }
 
-      await Promise.all(
+      const results = await Promise.all(
         Array.from(containers).map(async (container) => {
           const binary = container.dataset.packageLinks;
-          if (binary !== "evin" && binary !== "esh") return;
+          if (binary !== "evin" && binary !== "esh") return false;
           const candidate = pointer.binaries[binary];
-          if (!candidate || candidate.version !== pointer.version) return;
+          if (!candidate || candidate.version !== pointer.version) return false;
           const releaseUrl = new URL(candidate.release_url);
           if (
             releaseUrl.origin !== mirrorOrigin ||
             releaseUrl.pathname !== `/${binary}/canary/v${pointer.version}/release.json`
-          ) return;
+          ) {
+            return false;
+          }
           const response = await fetch(releaseUrl);
-          if (!response.ok) return;
+          if (!response.ok) return false;
           const manifest = (await response.json()) as ReleaseManifest;
-          if (manifest.name !== binary || manifest.version !== pointer.version || manifest.channel !== "canary") return;
-          appendArtifactLinks(container, binary, manifest);
+          if (
+            manifest.name !== binary ||
+            manifest.version !== pointer.version ||
+            manifest.channel !== "canary"
+          ) {
+            return false;
+          }
+          return appendArtifactLinks(container, binary, manifest, formats);
         }),
       );
+
+      if (results.some(Boolean)) {
+        const channelLabel = section?.querySelector<HTMLElement>("[data-release-channel]");
+        const template = section?.dataset.versionTemplate;
+        if (channelLabel) {
+          channelLabel.textContent = template
+            ? template.replace("__VERSION__", pointer.version)
+            : `v${pointer.version} · canary`;
+        }
+      }
     } catch {
       // Keep the GitHub Releases fallback when the mirror is unreachable.
     }
