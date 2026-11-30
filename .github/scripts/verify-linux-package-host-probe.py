@@ -140,6 +140,7 @@ def main() -> int:
     version = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
     platform = os.environ.get("PROBE_PLATFORM", "unknown")
     package_outcome = os.environ.get("PACKAGE_OUTCOME", "unknown")
+    rpm_test_outcome = os.environ.get("RPM_TEST_OUTCOME", "unknown")
     rows: list[str] = []
     failures: list[str] = []
     checks = [
@@ -155,7 +156,11 @@ def main() -> int:
             rows.append(f"| `{pattern}` | FAIL | — | — |")
             failures.append(f"- `{pattern}`: {error}")
 
-    result = "PASS" if package_outcome == "success" and not failures else "FAIL"
+    result = (
+        "PASS"
+        if package_outcome == "success" and rpm_test_outcome == "success" and not failures
+        else "FAIL"
+    )
     lines = [
         "# Linux package host probe",
         "",
@@ -165,6 +170,7 @@ def main() -> int:
         f"- Run: `{os.environ.get('GITHUB_RUN_ID', 'local')}`",
         f"- Linux payload: `x86_64-unknown-linux-musl` Evin {version}",
         f"- Package task outcome: `{package_outcome}`",
+        f"- RPM writer test outcome: `{rpm_test_outcome}`",
         "",
         "| Artifact | Result | Bytes | SHA-256 |",
         "| --- | --- | ---: | --- |",

@@ -84,10 +84,15 @@ jobs:
           RELEASE_VERSION="$(python -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"
           export RELEASE_VERSION
           cargo evin-dev run package-host-probe
+      - name: Run RPM writer tests on Windows
+        id: rpm_tests
+        if: always()
+        run: cargo test --locked -p evin-action-package-rpm
       - name: Validate packages and write run summary
         if: always()
         env:
           PACKAGE_OUTCOME: ${{ steps.package.outcome }}
+          RPM_TEST_OUTCOME: ${{ steps.rpm_tests.outcome }}
           PROBE_PLATFORM: Windows x64
         run: python .github/scripts/verify-linux-package-host-probe.py
       - name: Upload Windows package artifacts and report
@@ -131,10 +136,15 @@ jobs:
           RELEASE_VERSION="$(python -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"
           export RELEASE_VERSION
           cargo evin-dev run package-host-probe
+      - name: Run RPM writer tests on macOS
+        id: rpm_tests
+        if: always()
+        run: cargo test --locked -p evin-action-package-rpm
       - name: Validate packages and write run summary
         if: always()
         env:
           PACKAGE_OUTCOME: ${{ steps.package.outcome }}
+          RPM_TEST_OUTCOME: ${{ steps.rpm_tests.outcome }}
           PROBE_PLATFORM: macOS ARM64
         run: python .github/scripts/verify-linux-package-host-probe.py
       - name: Upload macOS package artifacts and report
