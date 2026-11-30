@@ -22,6 +22,7 @@ if test -n "$3"; then TARGET="$3"; fi
 assert [ -n "$VERSION" ] "usage: release-packages.esh [target-dir] <version> [target]"
 assert [ -d "$DIRECTORY" ] "release artifact directory is missing: $DIRECTORY"
 ROOT=$(pwd)
+RPM_VERSION=$(echo "$VERSION" | sed 's/-/~/')
 
 EVIN_DEB=""
 EVIN_DEB_COUNT=0
@@ -62,7 +63,27 @@ done
 assert [ "$ESH_ARCH_COUNT" -eq 1 ] "expected exactly one esh arch package for $VERSION"
 ESH_ARCH_NAME=$(basename "$ESH_ARCH")
 assert "echo '$ESH_ARCH_NAME' | grep -Eq '^esh-${VERSION}-[1-9][0-9]*-x86_64\\.pkg\\.tar\\.zst$'" -- "esh arch package must use a positive revision"
-FILES=("evin-v${VERSION}-${TARGET}.tar.gz" "esh-v${VERSION}-${TARGET}.tar.gz" "$EVIN_DEB_NAME" "$ESH_DEB_NAME" "$EVIN_ARCH_NAME" "$ESH_ARCH_NAME" "everyinit-${VERSION}.vsix" SHA256SUMS SHA256SUMS.sig release-key.pub)
+
+EVIN_RPM=""
+EVIN_RPM_COUNT=0
+for CANDIDATE in $(glob "$DIRECTORY/evin-${RPM_VERSION}-*.x86_64.rpm"); do
+  EVIN_RPM="$CANDIDATE"
+  EVIN_RPM_COUNT=$((EVIN_RPM_COUNT + 1))
+done
+assert [ "$EVIN_RPM_COUNT" -eq 1 ] "expected exactly one evin rpm package for $VERSION"
+EVIN_RPM_NAME=$(basename "$EVIN_RPM")
+assert "echo '$EVIN_RPM_NAME' | grep -Eq '^evin-${RPM_VERSION}-[1-9][0-9]*\\.x86_64\\.rpm$'" -- "evin rpm package must use a positive revision"
+
+ESH_RPM=""
+ESH_RPM_COUNT=0
+for CANDIDATE in $(glob "$DIRECTORY/esh-${RPM_VERSION}-*.x86_64.rpm"); do
+  ESH_RPM="$CANDIDATE"
+  ESH_RPM_COUNT=$((ESH_RPM_COUNT + 1))
+done
+assert [ "$ESH_RPM_COUNT" -eq 1 ] "expected exactly one esh rpm package for $VERSION"
+ESH_RPM_NAME=$(basename "$ESH_RPM")
+assert "echo '$ESH_RPM_NAME' | grep -Eq '^esh-${RPM_VERSION}-[1-9][0-9]*\\.x86_64\\.rpm$'" -- "esh rpm package must use a positive revision"
+FILES=("evin-v${VERSION}-${TARGET}.tar.gz" "esh-v${VERSION}-${TARGET}.tar.gz" "$EVIN_DEB_NAME" "$ESH_DEB_NAME" "$EVIN_ARCH_NAME" "$ESH_ARCH_NAME" "$EVIN_RPM_NAME" "$ESH_RPM_NAME" "everyinit-${VERSION}.vsix" SHA256SUMS SHA256SUMS.sig release-key.pub)
 for FILE in "${FILES[@]}"; do
   assert [ -s "$DIRECTORY/$FILE" ] "required release artifact is missing or empty: $DIRECTORY/$FILE"
 done
@@ -71,6 +92,8 @@ assert [ "$(head -c 8 "$EVIN_DEB" | base64)" = "ITxhcmNoPgo=" ] "$(basename "$EV
 assert [ "$(head -c 8 "$ESH_DEB" | base64)" = "ITxhcmNoPgo=" ] "$(basename "$ESH_DEB") does not match Debian package magic"
 assert [ "$(head -c 4 "$EVIN_ARCH" | base64)" = "KLUv/Q==" ] "$(basename "$EVIN_ARCH") does not match zstd package magic"
 assert [ "$(head -c 4 "$ESH_ARCH" | base64)" = "KLUv/Q==" ] "$(basename "$ESH_ARCH") does not match zstd package magic"
+assert [ "$(head -c 4 "$EVIN_RPM" | base64)" = "7avu2w==" ] "$(basename "$EVIN_RPM") does not match RPM v4 magic"
+assert [ "$(head -c 4 "$ESH_RPM" | base64)" = "7avu2w==" ] "$(basename "$ESH_RPM") does not match RPM v4 magic"
 assert [ "$(head -c 4 "$DIRECTORY/everyinit-${VERSION}.vsix" | base64)" = "UEsDBA==" ] "VSIX does not match ZIP magic"
 assert [ "$(head -c 2 "$DIRECTORY/evin-v${VERSION}-${TARGET}.tar.gz" | base64)" = "H4s=" ] "evin archive does not match gzip magic"
 assert [ "$(head -c 2 "$DIRECTORY/esh-v${VERSION}-${TARGET}.tar.gz" | base64)" = "H4s=" ] "esh archive does not match gzip magic"

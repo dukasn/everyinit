@@ -16,6 +16,14 @@ package-release-schema-unsupported = unsupported release schema { $schema }
 package-release-revision-missing = release has no resolved '{ $target }' revision for package '{ $package }'
 package-release-version-revision-invalid = release contains an invalid version or revision
 
+rpm-version-invalid = release version '{ $version }' cannot be represented as a valid RPM version
+rpm-file-metadata-path-missing = RPM file metadata refers to '{ $path }', which is not a prepared payload path
+rpm-relation-invalid = RPM relation in '{ $field }' must provide both an operator and a version
+rpm-file-capability-invalid = RPM file capabilities are invalid: { $error }
+rpm-trigger-condition-invalid = RPM trigger conditions must provide both an operator and a version
+rpm-device-numbers-required = RPM character and block devices require major and minor numbers
+rpm-file-mode-invalid = RPM file mode in '{ $field }' must be between 0 and 4095
+
 package-path-invalid = invalid package path '{ $path }'
 package-path-collision = package path collision at '{ $path }'
 package-input-read-failed = could not read package input '{ $path }': { $error }

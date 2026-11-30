@@ -714,6 +714,14 @@ fn release_artifacts() -> Vec<(String, Vec<u8>)> {
             vec![0x28, 0xb5, 0x2f, 0xfd],
         ),
         (
+            format!("evin-{RELEASE_VERSION}-6.x86_64.rpm"),
+            vec![0xed, 0xab, 0xee, 0xdb],
+        ),
+        (
+            format!("esh-{RELEASE_VERSION}-7.x86_64.rpm"),
+            vec![0xed, 0xab, 0xee, 0xdb],
+        ),
+        (
             format!("everyinit-{RELEASE_VERSION}.vsix"),
             vec![0x50, 0x4b, 0x03, 0x04],
         ),
@@ -785,7 +793,7 @@ async fn verify_release_packages_accepts_signed_packages_with_independent_revisi
 
     let (code, output, error) = verify_release_packages(temp.path(), &directory).await;
     assert_eq!(code, 0, "{error}");
-    assert!(output.contains("Verified all 10 release artifacts"));
+    assert!(output.contains("Verified all 12 release artifacts"));
 }
 
 #[tokio::test]
@@ -798,7 +806,9 @@ async fn verify_release_packages_accepts_revision_one_packages() {
                 name.replace("-2_amd64.deb", "-1_amd64.deb")
                     .replace("-3_amd64.deb", "-1_amd64.deb")
                     .replace("-4-x86_64.pkg.tar.zst", "-1-x86_64.pkg.tar.zst")
-                    .replace("-5-x86_64.pkg.tar.zst", "-1-x86_64.pkg.tar.zst"),
+                    .replace("-5-x86_64.pkg.tar.zst", "-1-x86_64.pkg.tar.zst")
+                    .replace("-6.x86_64.rpm", "-1.x86_64.rpm")
+                    .replace("-7.x86_64.rpm", "-1.x86_64.rpm"),
                 content,
             )
         })

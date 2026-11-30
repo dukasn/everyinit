@@ -109,6 +109,10 @@ pub(crate) fn builtin_actions()
             Arc::new(evin_action_package_arch::ArchPackageAction),
         ),
         (
+            "evin/package-rpm@v1",
+            Arc::new(evin_action_package_rpm::RpmPackageAction),
+        ),
+        (
             "evin/git-release@v1",
             Arc::new(evin_action_git_release::GitReleaseAction),
         ),
@@ -180,9 +184,15 @@ mod tests {
             "evin/package-deb@v1",
             "evin/package-apk@v1",
             "evin/package-arch@v1",
+            "evin/package-rpm@v1",
         ] {
             assert!(actions.contains_key(id), "missing {id}");
-            assert!(actions[id].package_release_contract().is_some(), "{id}");
+            let contract = actions[id].package_release_contract().expect(id);
+            assert_eq!(
+                contract.target,
+                id.trim_start_matches("evin/package-")
+                    .trim_end_matches("@v1")
+            );
         }
         assert!(
             actions["evin/archive@v1"]

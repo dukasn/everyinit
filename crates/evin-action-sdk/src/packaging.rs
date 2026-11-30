@@ -249,6 +249,33 @@ pub enum PreparedEntryKind {
     File,
 }
 
+/// Format-neutral kinds used by native package writers for installation
+/// entries that are not regular source-file mappings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PackageEntryKind {
+    File,
+    Directory,
+    Symlink { target: String },
+    Fifo,
+    CharacterDevice { major: u8, minor: u8 },
+    BlockDevice { major: u8, minor: u8 },
+    Socket,
+    Ghost { directory: bool },
+}
+
+/// Shared metadata carried by package entries across native format adapters.
+/// Format-specific flags and capabilities remain owned by each action crate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackageEntry {
+    pub path: String,
+    pub kind: PackageEntryKind,
+    pub data: Vec<u8>,
+    pub mode: u32,
+    pub mtime: u64,
+    pub user: Option<String>,
+    pub group: Option<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct PreparedEntry {
     pub path: String,

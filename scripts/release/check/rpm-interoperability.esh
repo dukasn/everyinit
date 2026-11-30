@@ -1,0 +1,54 @@
+#!/usr/bin/env esh
+# Copyright (C) 2026 Eduardo Marques Santos
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, version 3.
+
+set -e
+
+DIRECTORY="${1:-target/rpm-interoperability}"
+VERSION="${2:-$RELEASE_VERSION}"
+assert [ -n "$VERSION" ] "usage: rpm-interoperability.esh [target-dir] <version>"
+assert [ -d "$DIRECTORY" ] "RPM interoperability directory is missing: $DIRECTORY"
+RPM_TOOL_VERSION=$(rpm --version)
+assert "echo '$RPM_TOOL_VERSION' | grep -Eq 'RPM version (4\\.(1[4-9]|[2-9][0-9])|([5-9]|[1-9][0-9]+)\\.)'" -- "RPM interoperability requires RPM 4.14 or newer; found $RPM_TOOL_VERSION"
+PACKAGE=""
+COUNT=0
+for CANDIDATE in $(glob "$DIRECTORY/evin-*.x86_64.rpm"); do
+  PACKAGE="$CANDIDATE"
+  COUNT=$((COUNT + 1))
+done
+assert [ "$COUNT" -eq 1 ] "expected exactly one feature probe RPM"
+HEADER=$(rpm -qp --qf '%{NAME} %{ARCH} %{RELEASE}' "$PACKAGE")
+assert "echo '$HEADER' | grep -Eq '^evin x86_64 [1-9][0-9]*$'" -- "RPM identity, architecture, or numeric release is incorrect"
+EXPECTED_VERSION=$(echo "$VERSION" | sed 's/-/~/')
+PACKAGE_VERSION=$(rpm -qp --qf '%{VERSION}' "$PACKAGE")
+assert [ "$PACKAGE_VERSION" = "$EXPECTED_VERSION" ] "RPM SemVer mapping is incorrect: expected $EXPECTED_VERSION, found $PACKAGE_VERSION"
+assert "rpm -qp --requires '$PACKAGE' | grep -Fq 'rpm-test-runtime >= 2.1'" -- "RPM requirement relation is missing"
+assert "rpm -qp --provides '$PACKAGE' | grep -Fq 'rpm-feature-probe(api) = 1'" -- "RPM provide relation is missing"
+assert "rpm -qp --conflicts '$PACKAGE' | grep -Fq 'rpm-feature-probe-conflict'" -- "RPM conflict relation is missing"
+assert "rpm -qp --obsoletes '$PACKAGE' | grep -Fq 'rpm-feature-probe-old'" -- "RPM obsolete relation is missing"
+assert "rpm -qp --recommends '$PACKAGE' | grep -Fq 'rpm-feature-recommendation'" -- "RPM recommendation relation is missing"
+assert "rpm -qp --suggests '$PACKAGE' | grep -Fq 'rpm-feature-suggestion'" -- "RPM suggestion relation is missing"
+assert "rpm -qp --supplements '$PACKAGE' | grep -Fq 'rpm-feature-supplement'" -- "RPM supplement relation is missing"
+assert "rpm -qp --enhances '$PACKAGE' | grep -Fq 'rpm-feature-enhancement'" -- "RPM enhancement relation is missing"
+assert "rpm -qp --filecaps '$PACKAGE' | grep -Fq 'cap_net_bind_service=ep'" -- "RPM file capabilities are missing"
+assert "rpm -qp --scripts '$PACKAGE' | grep -Fq 'pretrans scriptlet'" -- "RPM transaction scriptlets are missing"
+assert "rpm -qp --scripts '$PACKAGE' | grep -Fq 'verify scriptlet'" -- "RPM verify scriptlet is missing"
+assert "rpm -qp --triggers '$PACKAGE' | grep -Fq 'rpm-trigger-package'" -- "RPM package triggers are missing"
+assert "rpm -qp --filetriggers '$PACKAGE' | grep -Fq '/usr/share/rpm-trigger'" -- "RPM file triggers are missing"
+assert "rpm -qp --qf '[%{FILENAMES} %{FILEFLAGS}\\n]' '$PACKAGE' | grep -Fq '/etc/rpm-feature-probe/probe.conf 25'" -- "RPM config, noreplace, and missingok flags are missing"
+assert "rpm -qp --qf '[%{FILENAMES} %{FILEFLAGS}\\n]' '$PACKAGE' | grep -Fq '/usr/share/licenses/rpm-feature-probe/LICENSE 130'" -- "RPM license and documentation file flags are missing"
+assert "rpm -qp --qf '[%{FILENAMES} %{FILEFLAGS}\\n]' '$PACKAGE' | grep -Fq '/usr/bin/payload.sh 4096'" -- "RPM artifact file flag is missing"
+assert "rpm -qp --qf '[%{FILENAMES} %{FILEFLAGS}\\n]' '$PACKAGE' | grep -Fq '/var/cache/rpm-feature-probe 64'" -- "RPM ghost directory flag is missing"
+assert "rpm -qp --dump '$PACKAGE' | grep -Fq '/usr/bin/payload.sh'" -- "RPM payload file list is incomplete"
+rm -rf target/rpm-interoperability-extracted
+mkdir -p target/rpm-interoperability-extracted
+cd target/rpm-interoperability-extracted
+rpm2cpio "../rpm-interoperability/$(basename "$PACKAGE")" | cpio -id --quiet ./usr/bin/payload.sh ./etc/rpm-feature-probe/probe.conf ./usr/bin/rpm-feature-probe
+cd - > /dev/null
+cmp scripts/release/rpm/payload.sh target/rpm-interoperability-extracted/usr/bin/payload.sh
+cmp scripts/release/rpm/probe.conf target/rpm-interoperability-extracted/etc/rpm-feature-probe/probe.conf
+assert [ -L target/rpm-interoperability-extracted/usr/bin/rpm-feature-probe ] "RPM symlink payload entry is missing"
+echo "Verified RPM headers, relations, triggers, scriptlets, capabilities, flags, and extracted payload with $RPM_TOOL_VERSION."

@@ -123,6 +123,11 @@ def check_arch(path: Path) -> None:
     verify_binary(entries, "Arch")
 
 
+def check_rpm(path: Path) -> None:
+    if path.read_bytes()[:4] != bytes.fromhex("edabeedb"):
+        raise ValueError("RPM: missing RPM v4 lead magic")
+
+
 def artifact_row(path: Path, check) -> str:
     check(path)
     data = path.read_bytes()
@@ -141,6 +146,7 @@ def main() -> int:
         (f"evin_{version}-*_amd64.deb", check_deb),
         (f"evin-{version}-r*.apk", check_apk),
         (f"evin-{version}-*-x86_64.pkg.tar.zst", check_arch),
+        (f"evin-{version}-*.x86_64.rpm", check_rpm),
     ]
     for pattern, check in checks:
         try:

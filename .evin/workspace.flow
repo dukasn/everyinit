@@ -189,6 +189,127 @@ tasks:
               - source: LICENSES/**/*
                 strip_prefix: LICENSES
                 destination: /usr/share/licenses/evin/LICENSES
+      - uses: evin/package-rpm@v1
+        with:
+          output_dir: ${package_output_dir}
+          architecture: x86_64
+          release: "${release:pkg:state.release}"
+          license: ${package_license}
+          package:
+            name: evin
+            summary: ${package_summary}
+            maintainer: ${package_maintainer}
+            homepage: ${package_homepage}
+            payload:
+              - source: target/cross-platform-package-payload/evin
+                strip_prefix: target/cross-platform-package-payload
+                destination: /usr/bin
+                mode: 493
+              - source: LICENSE
+                strip_prefix: .
+                destination: /usr/share/licenses/evin
+              - source: THIRD_PARTY_NOTICES.md
+                strip_prefix: .
+                destination: /usr/share/doc/evin
+              - source: LICENSES/**/*
+                strip_prefix: LICENSES
+                destination: /usr/share/licenses/evin/LICENSES
+
+  rpm-interoperability:
+    stage: Test
+    description: "Build a feature-rich RPM and inspect it with RPM tooling"
+    env: [RELEASE_VERSION]
+    needs: [release:pkg:state]
+    steps:
+      - run: mkdir -p target/rpm-interoperability
+      - uses: evin/package-rpm@v1
+        with:
+          output_dir: target/rpm-interoperability
+          architecture: x86_64
+          release: "${release:pkg:state.release}"
+          license: MIT
+          description: RPM v4 interoperability fixture for Evin's package action.
+          package:
+            name: evin
+            summary: RPM action interoperability fixture
+            maintainer: Everyinit contributors
+            payload:
+              - source: scripts/release/rpm/payload.sh
+                strip_prefix: scripts/release/rpm
+                destination: /usr/bin
+                mode: 493
+              - source: scripts/release/rpm/probe.conf
+                strip_prefix: scripts/release/rpm
+                destination: /etc/rpm-feature-probe
+              - source: LICENSE
+                strip_prefix: .
+                destination: /usr/share/licenses/rpm-feature-probe
+          requires:
+            - name: rpm-test-runtime
+              operator: greater_equal
+              version: "2.1"
+          provides:
+            - name: rpm-feature-probe(api)
+              operator: equal
+              version: "1"
+          conflicts: [{name: rpm-feature-probe-conflict}]
+          obsoletes: [{name: rpm-feature-probe-old}]
+          recommends: [{name: rpm-feature-recommendation}]
+          suggests: [{name: rpm-feature-suggestion}]
+          supplements: [{name: rpm-feature-supplement}]
+          enhances: [{name: rpm-feature-enhancement}]
+          order_with_requires: [{name: rpm-feature-order}]
+          files:
+            - path: /usr/bin/payload.sh
+              mode: 2541
+              capabilities: cap_net_bind_service=ep
+              artifact: true
+              verify: [filedigest, filesize, mode, caps]
+            - path: /etc/rpm-feature-probe/probe.conf
+              config: true
+              noreplace: true
+              missingok: true
+            - path: /usr/share/licenses/rpm-feature-probe/LICENSE
+              license: true
+              doc: true
+          directories:
+            - path: /var/lib/rpm-feature-probe
+              mode: 448
+              user: root
+              group: root
+          symlinks:
+            - path: /usr/bin/rpm-feature-probe
+              target: /usr/bin/payload.sh
+          special_files:
+            - {path: /run/rpm-feature-probe.fifo, kind: fifo}
+            - {path: /dev/rpm-feature-probe-char, kind: character_device, major: 1, minor: 3}
+            - {path: /dev/rpm-feature-probe-block, kind: block_device, major: 8, minor: 1}
+            - {path: /run/rpm-feature-probe.sock, kind: socket}
+          ghosts:
+            - {path: /var/log/rpm-feature-probe.log}
+            - {path: /var/cache/rpm-feature-probe, directory: true}
+          scriptlets:
+            pre: scripts/release/rpm/scriptlet.sh
+            post: scripts/release/rpm/scriptlet.sh
+            preun: scripts/release/rpm/scriptlet.sh
+            postun: scripts/release/rpm/scriptlet.sh
+            pretrans: scripts/release/rpm/scriptlet.sh
+            posttrans: scripts/release/rpm/scriptlet.sh
+            preuntrans: scripts/release/rpm/scriptlet.sh
+            postuntrans: scripts/release/rpm/scriptlet.sh
+            verify: scripts/release/rpm/scriptlet.sh
+          triggers:
+            - {kind: prein, target: rpm-trigger-package, script: scripts/release/rpm/scriptlet.sh, operator: greater_equal, version: "2.1"}
+            - {kind: in, target: rpm-trigger-package, script: scripts/release/rpm/scriptlet.sh}
+            - {kind: un, target: rpm-trigger-package, script: scripts/release/rpm/scriptlet.sh}
+            - {kind: postun, target: rpm-trigger-package, script: scripts/release/rpm/scriptlet.sh}
+            - {kind: file_in, target: /usr/share/rpm-trigger, script: scripts/release/rpm/scriptlet.sh}
+            - {kind: file_un, target: /usr/share/rpm-trigger, script: scripts/release/rpm/scriptlet.sh}
+            - {kind: file_postun, target: /usr/share/rpm-trigger, script: scripts/release/rpm/scriptlet.sh}
+            - {kind: trans_file_in, target: /usr/share/rpm-trigger, script: scripts/release/rpm/scriptlet.sh}
+            - {kind: trans_file_un, target: /usr/share/rpm-trigger, script: scripts/release/rpm/scriptlet.sh}
+            - {kind: trans_file_postun, target: /usr/share/rpm-trigger, script: scripts/release/rpm/scriptlet.sh}
+      - run: cargo run --locked -p esh -- scripts/release/check/rpm-interoperability.esh target/rpm-interoperability "$RELEASE_VERSION"
 
   doctor:
     stage: Check

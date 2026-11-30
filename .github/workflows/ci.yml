@@ -58,11 +58,13 @@ jobs:
       - name: Run Evin and ESH binary tests
         run: cargo evin-dev run e2e
       - name: Install release packaging tools
-        run: sudo apt-get update && sudo apt-get install --yes musl-tools zstd
+        run: sudo apt-get update && sudo apt-get install --yes musl-tools zstd rpm cpio
       - name: Resolve and verify workspace version
         run: |
           version=$(cargo run --locked -p esh -- scripts/release/check/workspace-version.esh)
           echo "RELEASE_VERSION=$version" >> "$GITHUB_ENV"
+      - name: Verify feature-rich RPM interoperability
+        run: cargo evin-dev run rpm-interoperability
       - name: Rehearse changelog and every package format without publishing
         run: cargo evin-dev run --verbose release:rehearse
       - name: Build and verify all release packages and signatures

@@ -213,6 +213,16 @@
       "hover_plaintext": "uses: evin/package-deb@v1\n\nDebian package action (action.evin/package-deb@v1): Create a reproducible Debian package.\n\nConfigure DEB output, release reference, package identity, and payload through with:.",
       "terminal_ansi": "\u001b[1;36muses: evin/package-deb@v1\u001b[0m\n\n\u001b[1mDebian package action\u001b[0m (action.evin/package-deb@v1): Create a reproducible Debian package.\n\nConfigure DEB output, release reference, package identity, and payload through \u001b[33mwith:\u001b[0m."
     },
+    "action.evin/package-rpm@v1": {
+      "name": "action.evin/package-rpm@v1",
+      "synopsis": "uses: evin/package-rpm@v1",
+      "summary": "Create a reproducible binary RPM v4 package.",
+      "category": "action",
+      "handler": "",
+      "hover_markdown": "```flow\nuses: evin/package-rpm@v1\n```\n\n**RPM package action** (`action.evin/package-rpm@v1`): Create a reproducible binary RPM v4 package.\n\nConfigure RPM output, release reference, metadata, relations, entries, and scripts through `with:`.",
+      "hover_plaintext": "uses: evin/package-rpm@v1\n\nRPM package action (action.evin/package-rpm@v1): Create a reproducible binary RPM v4 package.\n\nConfigure RPM output, release reference, metadata, relations, entries, and scripts through with:.",
+      "terminal_ansi": "\u001b[1;36muses: evin/package-rpm@v1\u001b[0m\n\n\u001b[1mRPM package action\u001b[0m (action.evin/package-rpm@v1): Create a reproducible binary RPM v4 package.\n\nConfigure RPM output, release reference, metadata, relations, entries, and scripts through \u001b[33mwith:\u001b[0m."
+    },
     "action.evin/review-request@v1": {
       "name": "action.evin/review-request@v1",
       "synopsis": "uses: evin/review-request@v1",

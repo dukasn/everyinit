@@ -48,7 +48,7 @@ tasks:
 
   native:
     stage: Publish
-    description: "Build Evin and ESH Debian and Arch packages"
+    description: "Build Evin and ESH Debian, Arch, and RPM packages"
     env: [RELEASE_TARGET, RELEASE_VERSION]
     needs:
       - release:stage
@@ -103,6 +103,31 @@ tasks:
               - source: LICENSES/**/*
                 strip_prefix: LICENSES
                 destination: /usr/share/licenses/evin/LICENSES
+      - uses: evin/package-rpm@v1
+        with:
+          output_dir: target/release-archives
+          architecture: x86_64
+          license: GPL-3.0-only
+          release: "${release:pkg:state.release}"
+          package:
+            name: evin
+            summary: Evin workflow engine
+            maintainer: Everyinit contributors
+            homepage: https://everyinit.dev
+            payload:
+              - source: "target/release-staging/evin-v${env.RELEASE_VERSION}-${env.RELEASE_TARGET}/bin/evin"
+                strip_prefix: "target/release-staging/evin-v${env.RELEASE_VERSION}-${env.RELEASE_TARGET}/bin"
+                destination: /usr/bin
+                mode: 493
+              - source: LICENSE
+                strip_prefix: .
+                destination: /usr/share/licenses/evin
+              - source: THIRD_PARTY_NOTICES.md
+                strip_prefix: .
+                destination: /usr/share/doc/evin
+              - source: LICENSES/**/*
+                strip_prefix: LICENSES
+                destination: /usr/share/licenses/evin/LICENSES
       - uses: evin/package-deb@v1
         with:
           output_dir: target/release-archives
@@ -128,6 +153,31 @@ tasks:
                 strip_prefix: LICENSES
                 destination: /usr/share/licenses/esh/LICENSES
       - uses: evin/package-arch@v1
+        with:
+          output_dir: target/release-archives
+          architecture: x86_64
+          license: GPL-3.0-only
+          release: "${release:pkg:state.release}"
+          package:
+            name: esh
+            summary: ESH portable shell runtime
+            maintainer: Everyinit contributors
+            homepage: https://everyinit.dev
+            payload:
+              - source: "target/release-staging/esh-v${env.RELEASE_VERSION}-${env.RELEASE_TARGET}/bin/esh"
+                strip_prefix: "target/release-staging/esh-v${env.RELEASE_VERSION}-${env.RELEASE_TARGET}/bin"
+                destination: /usr/bin
+                mode: 493
+              - source: LICENSE
+                strip_prefix: .
+                destination: /usr/share/licenses/esh
+              - source: THIRD_PARTY_NOTICES.md
+                strip_prefix: .
+                destination: /usr/share/doc/esh
+              - source: LICENSES/**/*
+                strip_prefix: LICENSES
+                destination: /usr/share/licenses/esh/LICENSES
+      - uses: evin/package-rpm@v1
         with:
           output_dir: target/release-archives
           architecture: x86_64

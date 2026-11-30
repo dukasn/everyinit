@@ -40,6 +40,7 @@ rayon = "1.12.0"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 ravif = { version = "0.13.0", default-features = false }
 semver = "1.0.28"
+rpm = { version = "=0.30.2", default-features = false, features = ["payload", "gzip-compression"] }
 fluent-bundle = "0.16"
 unic-langid = { version = "0.9.6", features = ["macros"] }
 include_dir = "0.7.4"
@@ -81,6 +82,7 @@ evin-action-archive = { path = "builtins/evin-action-archive" }
 evin-action-package-deb = { path = "builtins/evin-action-package-deb" }
 evin-action-package-apk = { path = "builtins/evin-action-package-apk" }
 evin-action-package-arch = { path = "builtins/evin-action-package-arch" }
+evin-action-package-rpm = { path = "builtins/evin-action-package-rpm" }
 evin-action-version-bumper = { path = "builtins/evin-action-version-bumper" }
 evin-action-git-release = { path = "builtins/evin-action-git-release" }
 evin-action-review-request = { path = "builtins/evin-action-review-request" }

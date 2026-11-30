@@ -35,6 +35,7 @@ evin-action-archive = { workspace = true }
 evin-action-package-deb = { workspace = true }
 evin-action-package-apk = { workspace = true }
 evin-action-package-arch = { workspace = true }
+evin-action-package-rpm = { workspace = true }
 evin-git = { workspace = true }
 evin-repository-policy = { workspace = true }
 evin-config = { workspace = true }
