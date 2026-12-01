@@ -352,10 +352,15 @@ async fn sign_packages_creates_a_sorted_ephemeral_manifest() {
     )
     .unwrap();
 
-    let (code, output, error) = run_script(
+    let (code, output, error) = run_script_with_env(
         "package/sign.esh",
         temp.path(),
         &[packages.to_str().unwrap(), "1.2.3"],
+        &[
+            ("EVERYINIT_RELEASE_SIGNING_KEY", ""),
+            ("RELEASE_SIGNING_KEY", ""),
+            ("RELEASE_SIGNING_KEY_FILE", ""),
+        ],
     )
     .await;
     assert_eq!(code, 0, "{error}");
