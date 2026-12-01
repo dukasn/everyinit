@@ -56,6 +56,7 @@ jobs:
             .github/workflows/release.yml \
             crates/evin/tests/release_workflows.rs \
             crates/esh/tests/release_scripts_tests.rs \
+            scripts/release/github/publish-merged.esh \
             packages/everyinit/package.json \
             scripts/release/mirror/publish.esh \
             scripts/release/npm/publish.esh
