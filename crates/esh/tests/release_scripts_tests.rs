@@ -48,6 +48,13 @@ async fn run_script_with_env(
     let mut ctx = ExecutionContext::new();
     ctx.enable_capture();
     ctx.set_cwd(cwd).unwrap();
+    for key in [
+        "EVERYINIT_RELEASE_SIGNING_KEY",
+        "RELEASE_SIGNING_KEY",
+        "RELEASE_SIGNING_KEY_FILE",
+    ] {
+        ctx.unset_var(key);
+    }
     for (key, value) in env {
         ctx.set_env(*key, *value);
     }
@@ -352,15 +359,10 @@ async fn sign_packages_creates_a_sorted_ephemeral_manifest() {
     )
     .unwrap();
 
-    let (code, output, error) = run_script_with_env(
+    let (code, output, error) = run_script(
         "package/sign.esh",
         temp.path(),
         &[packages.to_str().unwrap(), "1.2.3"],
-        &[
-            ("EVERYINIT_RELEASE_SIGNING_KEY", ""),
-            ("RELEASE_SIGNING_KEY", ""),
-            ("RELEASE_SIGNING_KEY_FILE", ""),
-        ],
     )
     .await;
     assert_eq!(code, 0, "{error}");
