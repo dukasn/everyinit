@@ -42,10 +42,10 @@ else
       --arg message "Release $RELEASE_TAG" \
       --arg object "$RELEASE_COMMIT" \
       '{tag: $tag, message: $message, object: $object, type: "commit", tagger: {name: "github-actions[bot]", email: "41898282+github-actions[bot]@users.noreply.github.com", date: (now | todate)}}' \
-      | gh api --method POST "repos/$GITHUB_REPOSITORY/git/tags" --input -)"
+      | GH_TOKEN="${RELEASE_API_TOKEN:-${GH_TOKEN:-}}" gh api --method POST "repos/$GITHUB_REPOSITORY/git/tags" --input -)"
     TAG_OBJECT_SHA="$(printf '%s\n' "$TAG_OBJECT" | jq -r '.sha')"
     jq -n --arg ref "$TAG_REF" --arg sha "$TAG_OBJECT_SHA" '{ref: $ref, sha: $sha}' \
-      | gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" --input - >/dev/null
+      | GH_TOKEN="${RELEASE_API_TOKEN:-${GH_TOKEN:-}}" gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" --input - >/dev/null
     git fetch --quiet origin "$TAG_REF:$TAG_REF"
   fi
 fi
