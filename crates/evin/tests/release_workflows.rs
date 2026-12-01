@@ -413,24 +413,6 @@ set -eu
 if [ "$1" = api ]; then
   if [ -f "$GH_TEST_DIR/api-failure" ]; then exit 1; fi
   case "$*" in
-    *--method\ POST*git/tags*)
-      payload=$(cat)
-      tag=$(printf '%s\n' "$payload" | jq -r '.tag')
-      message=$(printf '%s\n' "$payload" | jq -r '.message')
-      object=$(printf '%s\n' "$payload" | jq -r '.object')
-      date=$(printf '%s\n' "$payload" | jq -r '.tagger.date')
-      name=$(printf '%s\n' "$payload" | jq -r '.tagger.name')
-      email=$(printf '%s\n' "$payload" | jq -r '.tagger.email')
-      sha=$(printf 'object %s\ntype commit\ntag %s\ntagger %s <%s> %s\n\n%s\n' "$object" "$tag" "$name" "$email" "$(date -d "$date" '+%s %z')" "$message" | git --git-dir="$GH_TEST_DIR/remote.git" hash-object -t tag -w --stdin)
-      jq -n --arg sha "$sha" '{sha: $sha}'
-      ;;
-    *--method\ POST*git/refs*)
-      payload=$(cat)
-      ref=$(printf '%s\n' "$payload" | jq -r '.ref')
-      sha=$(printf '%s\n' "$payload" | jq -r '.sha')
-      git --git-dir="$GH_TEST_DIR/remote.git" update-ref "$ref" "$sha"
-      echo '{}'
-      ;;
     *actions/workflows*) cat "$GH_TEST_DIR/runs" ;;
     *actions/runs*) cat "$GH_TEST_DIR/jobs" ;;
     *commits*) jq -c '.[]' "$GH_TEST_DIR/pulls" ;;
