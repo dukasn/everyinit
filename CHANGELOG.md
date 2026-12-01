@@ -3,6 +3,50 @@ All notable changes to this project will be documented in this file.
 
 Everyinit is canary-era software. CLI and ESH downloads use the canary mirror channel; npm and Marketplace packages use regular workspace versions. The extension is not published as a VS Code pre-release.
 
+## [v0.3.5]
+
+### Bug Fixes
+
+- **release:** defer mirror assets to next release (a8a3392)
+- **release:** sign RPM package checksums (5108ba8)
+- **ci:** normalize Windows probe paths (b2016a0)
+- **ci:** make release probe dispatchable (a0610e1)
+- **esh:** gate unix-only test imports (62352d4)
+- **windows:** remove platform-specific compile warnings (5d17556)
+- **esh:** unwrap Windows stdin read result (36c6328)
+- resolve platform probe regressions (0402f31)
+- **ci:** exclude passing probes from failure index (6f1f64d)
+- make workspace path handling portable (c40e27a)
+
+### Documentation
+
+- **site:** redesign tmp UI of the downloads section (889a4db)
+
+### Features
+
+- **release:** mirror native package downloads (6f1c439)
+- **package:** add modern binary RPM action (b8457bb)
+- **site:** restyle docs version, language, and search controls (c76d20a)
+- **docs:** add retained version browser (b45e048)
+
+### Other Changes
+
+- **package:** test RPM writer on cross-platform hosts (40ab368)
+- **release:** probe Linux package creation across hosts (c4028c2)
+- **release:** probe native release archives (3d3de66)
+- collect complete platform probe reports (2839abb)
+
+### Tests
+
+- **esh:** capture legacy Bash reference failures (f6ade13)
+- **esh:** isolate terminal signal cleanup probe (79f1628)
+- **esh:** restore interrupt descendant cleanup checks (fac6834)
+- **esh:** skip Bash 3.2 arithmetic mismatch (f6f181b)
+- **esh:** ignore macOS Bash signal notice (166ea20)
+- **esh:** normalize Windows path expectations (5465823)
+- **esh:** skip legacy Bash fallthrough mismatch (cd8d71f)
+- **esh:** make signal probes portable (557724d)
+
 ## [v0.3.4]
 
 ### Bug Fixes
