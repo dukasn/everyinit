@@ -115,10 +115,13 @@ input {
   background: transparent;
   color: var(--color-ink);
 }
-.docs-search-dialog::backdrop {
-  background: rgb(25 31 18 / 44%);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+.docs-search-dialog::backdrop,
+.docs-version-dialog::backdrop {
+  background: rgb(16 25 18 / 58%);
+}
+html:has(.docs-search-dialog[open]) .min-h-screen.bg-paper,
+html:has(.docs-version-dialog[open]) .min-h-screen.bg-paper {
+  filter: blur(3px);
 }
 .docs-search-panel {
   display: flex;
@@ -507,10 +510,6 @@ input {
   background: var(--color-surface);
   color: var(--color-ink);
   box-shadow: 0 24px 80px rgb(16 25 18 / 24%);
-}
-.docs-version-dialog::backdrop {
-  background: rgb(16 25 18 / 58%);
-  backdrop-filter: blur(3px);
 }
 .docs-version-panel {
   display: grid;
