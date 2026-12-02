@@ -56,8 +56,6 @@ tasks:
           exclude: [esh-posix-compatibility-report.md, versions/**, 90.metrics.md]
           strict_filenames: true
           versions:
-            - id: v0.2.4
-              source_dir: docs/versions/v0.2.4
             - id: canary
               source_dir: docs
           latest_version: canary

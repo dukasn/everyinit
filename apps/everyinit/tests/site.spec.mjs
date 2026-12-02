@@ -437,19 +437,6 @@ test("home and documentation pages publish canonical crawler metadata", async ({
   );
   expect(docsSchemas.map((schema) => schema["@type"])).toEqual(["TechArticle", "BreadcrumbList"]);
 
-  await page.goto("/docs/v0.2.4/book/installation/");
-  await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex, follow");
-  await expect(page.locator("main h1")).toHaveText("Install Evin");
-  await expect(page.locator(".doc-content")).toContainText(
-    "The supported local development platform is Linux.",
-  );
-  await expect(
-    page.locator(".doc-content a").filter({ hasText: "first workflow" }).first(),
-  ).toHaveAttribute("href", "/docs/v0.2.4/book/first-workflow/");
-  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
-    "href",
-    "https://everyinit.dev/docs/book/installation/",
-  );
 });
 
 test("the docs site renders generated routes and manifest selectors", async ({ page }) => {
@@ -574,7 +561,6 @@ test("the docs site renders generated routes and manifest selectors", async ({ p
   const versionDialog = page.locator("#docs-version-dialog");
   await expect(versionDialog).toBeVisible();
   await expect(versionDialog.locator('[data-channel="canary"]')).toContainText(latestVersion);
-  await expect(versionDialog.locator('[data-channel="stable"]')).toContainText("v0.2.4");
   if (process.env.PUBLIC_DOCS_CHANNEL === "preview") {
     await expect(versionDialog.locator('[data-channel="preview"]')).toBeVisible();
     await expect(versionDialog).toHaveAttribute("data-current-channel", "preview");
@@ -587,10 +573,6 @@ test("the docs site renders generated routes and manifest selectors", async ({ p
     await expect(versionDialog.locator('[data-channel="preview"]')).toHaveCount(0);
     await expect(versionDialog).toHaveAttribute("data-current-channel", "canary");
   }
-  await expect(versionDialog.locator('[data-channel="stable"]')).toHaveAttribute(
-    "href",
-    "/docs/v0.2.4/book/installation/",
-  );
   await page.goto("/install/");
   await expect(page).toHaveURL(/\/docs\/book\/installation\/$/);
   await expect(page.locator("main h1")).toHaveText("Installation & Quickstart");

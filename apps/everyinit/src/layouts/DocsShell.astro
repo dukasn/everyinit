@@ -233,7 +233,7 @@ const content = renderDocument(
               <span class="docs-version-badge is-canary">{t("docs-version-canary")}</span>
             </a>
           </section>}
-          <section class="docs-version-group" aria-labelledby="docs-stable-heading">
+          {stableVersions.length > 0 && <section class="docs-version-group" aria-labelledby="docs-stable-heading">
             <h3 id="docs-stable-heading">{t("docs-version-stable")}</h3>
             {stableVersions.flatMap((version) => {
               const page = docs.counterpart(route, version.id, route.locale);
@@ -255,7 +255,7 @@ const content = renderDocument(
                 <span class="docs-version-badge is-stable">{t("docs-version-stable")}</span>
               </a>];
             })}
-          </section>
+          </section>}
         </div>
       </section>
     </dialog>
