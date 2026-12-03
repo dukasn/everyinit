@@ -3,6 +3,30 @@ All notable changes to this project will be documented in this file.
 
 Everyinit is canary-era software. CLI and ESH downloads use the canary mirror channel; npm and Marketplace packages use regular workspace versions. The extension is not published as a VS Code pre-release.
 
+## [v0.3.6]
+
+### Bug Fixes
+
+- **cli:** render interrupted watch runs as stopped (ba88114)
+- **site:** blur docs content behind modal dialogs (5a16962)
+- **docs:** stop labeling prerelease docs as stable (adba4d5)
+- **release:** restore bot token tag publishing (02b8d37)
+- **release:** use workflow token for tag API (2d8f380)
+- **release:** create release tags through GitHub API (1f3ff15)
+- **release:** use current script test in retries (60343fc)
+- **esh:** remove inherited release keys in script tests (a73ddb5)
+- **esh:** isolate release signing test environment (8b14c9e)
+
+### Features
+
+- **docs:** refresh generated site data during development (9279881)
+- **cli:** refine lifecycle and debug output (74a986c)
+
+### Other Changes
+
+- **site:** format Astro verification files (591435c)
+- **docs:** format Vite refresh plugin (52bea80)
+
 ## [v0.3.5]
 
 ### Bug Fixes
