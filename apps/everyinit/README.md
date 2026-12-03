@@ -39,8 +39,10 @@ cargo evin-dev run site:dev
 Open `http://localhost:4321/` for the project home and
 `http://localhost:4321/docs/` for the generated documentation. The Vite
 integration runs `docs:build` at startup and when a watched documentation file
-changes. It uses the checked-out Evin CLI through Cargo when needed; set
-`EVIN_BIN` to use an already-built Evin executable instead.
+changes. The `site:dev` task first builds the Rust workspace and passes its
+executable through `EVIN_BIN`, avoiding Cargo startup for each edit. The plugin
+logs the executable path and modification time. Vite owns this refresh loop;
+Evin does not restart `site:dev` on Markdown edits.
 
 For a production-style preview, including the Cloudflare Pages redirects, run:
 
@@ -48,8 +50,9 @@ For a production-style preview, including the Cloudflare Pages redirects, run:
 cargo evin-dev run site:preview
 ```
 
-This builds the site and starts Wrangler at `http://127.0.0.1:8788/`. The home
-is at `/`, and docs are available under `/docs/`. The canonical routes and
+This builds the site and starts Wrangler at `http://127.0.0.1:8788/`. Evin
+watches docs and site build inputs and reruns the complete preview graph after
+changes. The home is at `/`, and docs are available under `/docs/`. The canonical routes and
 redirects from legacy docs URLs are covered by the site browser tests. Stop
 either server with Ctrl-C.
 

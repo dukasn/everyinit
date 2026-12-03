@@ -74,7 +74,7 @@ struct Manifest {
     versions: Vec<VersionRecord>,
     locales: Vec<String>,
     routes: Vec<RouteRecord>,
-    assets: &'static str,
+    assets: String,
     search_indexes: Vec<crate::v1::search::SearchArtifactRecord>,
     diagnostics: Vec<BuildDiagnostic>,
 }
@@ -431,6 +431,226 @@ fn write_json(path: &Path, value: &impl Serialize) -> Result<(), Diagnostic> {
     })
 }
 
+fn write_search_index(path: &Path, bytes: &[u8]) -> Result<(), Diagnostic> {
+    std::fs::write(path, bytes).map_err(|error| {
+        diagnostic(
+            IssueCode::new("docs-search-index-write-failed")
+                .arg("path", path.display().to_string())
+                .arg("error", error.to_string()),
+        )
+    })
+}
+
+fn write_json_atomically(path: &Path, value: &impl Serialize) -> Result<(), Diagnostic> {
+    use std::io::Write;
+
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    std::fs::create_dir_all(parent).map_err(|error| {
+        diagnostic(
+            IssueCode::new("docs-output-directory-create-failed")
+                .arg("path", parent.display().to_string())
+                .arg("error", error.to_string()),
+        )
+    })?;
+    let mut bytes = serde_json::to_vec_pretty(value).map_err(|error| {
+        diagnostic(IssueCode::new("docs-data-serialization-failed").arg("error", error.to_string()))
+    })?;
+    bytes.push(b'\n');
+    let mut temporary = tempfile::NamedTempFile::new_in(parent).map_err(|error| {
+        diagnostic(
+            IssueCode::new("docs-output-write-failed")
+                .arg("path", path.display().to_string())
+                .arg("error", error.to_string()),
+        )
+    })?;
+    temporary.write_all(&bytes).map_err(|error| {
+        diagnostic(
+            IssueCode::new("docs-output-write-failed")
+                .arg("path", path.display().to_string())
+                .arg("error", error.to_string()),
+        )
+    })?;
+    temporary.as_file().sync_all().map_err(|error| {
+        diagnostic(
+            IssueCode::new("docs-output-write-failed")
+                .arg("path", path.display().to_string())
+                .arg("error", error.to_string()),
+        )
+    })?;
+    temporary.persist(path).map_err(|error| {
+        diagnostic(
+            IssueCode::new("docs-output-write-failed")
+                .arg("path", path.display().to_string())
+                .arg("error", error.error.to_string()),
+        )
+    })?;
+    Ok(())
+}
+
+fn prefix_diagram_paths(nodes: &mut [crate::v1::ast::DocNode], prefix: &str) {
+    for node in nodes {
+        match node {
+            crate::v1::ast::DocNode::Diagram {
+                svg_path: Some(path),
+                ..
+            } => *path = format!("{prefix}/{path}"),
+            crate::v1::ast::DocNode::Admonition { children, .. }
+            | crate::v1::ast::DocNode::Directive { body: children, .. }
+            | crate::v1::ast::DocNode::LspSymbol { children, .. } => {
+                prefix_diagram_paths(children, prefix)
+            }
+            crate::v1::ast::DocNode::List { items, .. } => {
+                for item in items {
+                    prefix_diagram_paths(item, prefix);
+                }
+            }
+            crate::v1::ast::DocNode::TaskList { items } => {
+                for item in items {
+                    prefix_diagram_paths(&mut item.body, prefix);
+                }
+            }
+            crate::v1::ast::DocNode::DefinitionList { items } => {
+                for item in items {
+                    prefix_diagram_paths(&mut item.body, prefix);
+                }
+            }
+            crate::v1::ast::DocNode::OptionList { items } => {
+                for item in items {
+                    prefix_diagram_paths(&mut item.body, prefix);
+                }
+            }
+            crate::v1::ast::DocNode::FieldList { items } => {
+                for item in items {
+                    prefix_diagram_paths(&mut item.body, prefix);
+                }
+            }
+            crate::v1::ast::DocNode::Stepper { steps } => {
+                for item in steps {
+                    prefix_diagram_paths(&mut item.body, prefix);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+const GENERATION_MARKER: &str = "generations/__pending__";
+
+fn staged_generation_id(root: &Path) -> Result<String, Diagnostic> {
+    fn collect(root: &Path, directory: &Path, files: &mut Vec<PathBuf>) -> Result<(), Diagnostic> {
+        let entries = std::fs::read_dir(directory).map_err(|error| {
+            diagnostic(
+                IssueCode::new("docs-output-write-failed")
+                    .arg("path", directory.display().to_string())
+                    .arg("error", error.to_string()),
+            )
+        })?;
+        for entry in entries {
+            let entry = entry.map_err(|error| {
+                diagnostic(
+                    IssueCode::new("docs-output-write-failed")
+                        .arg("path", directory.display().to_string())
+                        .arg("error", error.to_string()),
+                )
+            })?;
+            let path = entry.path();
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                collect(root, &path, files)?;
+            } else if path.is_file() {
+                files.push(path.strip_prefix(root).unwrap_or(&path).to_path_buf());
+            }
+        }
+        Ok(())
+    }
+
+    let mut files = Vec::new();
+    collect(root, root, &mut files)?;
+    files.sort();
+    let mut digest = Sha256::new();
+    for relative in files {
+        let path = root.join(&relative);
+        let name = relative.to_string_lossy().replace('\\', "/");
+        let bytes = std::fs::read(&path).map_err(|error| {
+            diagnostic(
+                IssueCode::new("docs-output-write-failed")
+                    .arg("path", path.display().to_string())
+                    .arg("error", error.to_string()),
+            )
+        })?;
+        digest.update((name.len() as u64).to_le_bytes());
+        digest.update(name.as_bytes());
+        digest.update((bytes.len() as u64).to_le_bytes());
+        digest.update(bytes);
+    }
+    Ok(digest
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
+}
+
+fn replace_generation_marker(root: &Path, final_prefix: &str) -> Result<(), Diagnostic> {
+    fn visit(root: &Path, directory: &Path, final_prefix: &str) -> Result<(), Diagnostic> {
+        let entries = std::fs::read_dir(directory).map_err(|error| {
+            diagnostic(
+                IssueCode::new("docs-output-write-failed")
+                    .arg("path", directory.display().to_string())
+                    .arg("error", error.to_string()),
+            )
+        })?;
+        for entry in entries {
+            let entry = entry.map_err(|error| {
+                diagnostic(
+                    IssueCode::new("docs-output-write-failed")
+                        .arg("path", directory.display().to_string())
+                        .arg("error", error.to_string()),
+                )
+            })?;
+            let path = entry.path();
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                visit(root, &path, final_prefix)?;
+            } else if path.is_file()
+                && path
+                    .extension()
+                    .is_some_and(|extension| extension == "json")
+            {
+                let bytes = std::fs::read(&path).map_err(|error| {
+                    diagnostic(
+                        IssueCode::new("docs-output-write-failed")
+                            .arg("path", path.display().to_string())
+                            .arg("error", error.to_string()),
+                    )
+                })?;
+                if bytes
+                    .windows(GENERATION_MARKER.len())
+                    .any(|window| window == GENERATION_MARKER.as_bytes())
+                {
+                    let text = String::from_utf8(bytes).map_err(|error| {
+                        diagnostic(
+                            IssueCode::new("docs-output-write-failed")
+                                .arg("path", path.display().to_string())
+                                .arg("error", error.to_string()),
+                        )
+                    })?;
+                    std::fs::write(&path, text.replace(GENERATION_MARKER, final_prefix)).map_err(
+                        |error| {
+                            diagnostic(
+                                IssueCode::new("docs-output-write-failed")
+                                    .arg("path", path.display().to_string())
+                                    .arg("error", error.to_string()),
+                            )
+                        },
+                    )?;
+                }
+            }
+        }
+        let _ = root;
+        Ok(())
+    }
+
+    visit(root, root, final_prefix)
+}
+
 fn build_variants(
     root: &Path,
     config: &HeadlessConfig,
@@ -612,6 +832,25 @@ fn publish(
         .map(|i18n| i18n.default_locale.as_str())
         .unwrap_or("en");
     let out = absolute(root, &config.out);
+    let generations = out.join("generations");
+    std::fs::create_dir_all(&generations).map_err(|error| {
+        diagnostic(
+            IssueCode::new("docs-output-directory-create-failed")
+                .arg("path", generations.display().to_string())
+                .arg("error", error.to_string()),
+        )
+    })?;
+    let generation_prefix = GENERATION_MARKER.to_string();
+    let staged_generation = tempfile::Builder::new()
+        .prefix("staging-")
+        .tempdir_in(&generations)
+        .map_err(|error| {
+            diagnostic(
+                IssueCode::new("docs-temporary-output-prepare-failed")
+                    .arg("error", error.to_string()),
+            )
+        })?;
+    let generation_out = staged_generation.path();
     let mut page_ids = HashMap::new();
     for variant in &variants {
         let id = page_id(&variant.version, &variant.locale, &variant.page.slug);
@@ -631,10 +870,11 @@ fn publish(
             &mut variant.page.ast,
             &id,
             &variant.page.source_path,
-            &out,
+            generation_out,
         )?;
+        prefix_diagram_paths(&mut variant.page.ast, &generation_prefix);
         write_json(
-            &out.join(&variant.page_file),
+            &generation_out.join(&variant.page_file),
             &PageArtifact {
                 schema: "evin.docs.page/v1",
                 id: &id,
@@ -653,7 +893,7 @@ fn publish(
             },
         )?;
         if written_assets.insert(variant.asset_key.clone()) {
-            let asset_root = out.join("assets").join(&variant.asset_key);
+            let asset_root = generation_out.join("assets").join(&variant.asset_key);
             variant.assets.write_to(&asset_root)?;
         }
     }
@@ -676,7 +916,7 @@ fn publish(
             .collect::<Vec<_>>();
         let binary = crate::v1::search::build_binary(&matching);
         let relative_path = format!("search/{version}/{locale}.bin");
-        let search_path = out.join(&relative_path);
+        let search_path = generation_out.join(&relative_path);
         if let Some(parent) = search_path.parent() {
             std::fs::create_dir_all(parent).map_err(|error| {
                 diagnostic(
@@ -686,18 +926,12 @@ fn publish(
                 )
             })?;
         }
-        std::fs::write(&search_path, &binary).map_err(|error| {
-            diagnostic(
-                IssueCode::new("docs-search-index-write-failed")
-                    .arg("path", search_path.display().to_string())
-                    .arg("error", error.to_string()),
-            )
-        })?;
+        write_search_index(&search_path, &binary)?;
         let digest = Sha256::digest(&binary);
         search_indexes.push(crate::v1::search::SearchArtifactRecord {
             version: version.clone(),
             locale: locale.clone(),
-            path: relative_path,
+            path: format!("{generation_prefix}/{relative_path}"),
             byte_length: binary.len() as u64,
             sha256: digest.iter().map(|byte| format!("{byte:02x}")).collect(),
         });
@@ -729,7 +963,7 @@ fn publish(
         route_records.push(RouteRecord {
             path: variant.route.clone(),
             page_id: id,
-            page_file: variant.page_file.clone(),
+            page_file: format!("{generation_prefix}/{}", variant.page_file),
             version: variant.version.clone(),
             locale: variant.requested_locale.clone(),
             content_locale: variant.content_locale.clone(),
@@ -757,41 +991,10 @@ fn publish(
             id,
         })
         .collect();
-    write_json(
-        &out.join("manifest.json"),
-        &Manifest {
-            schema: "evin.docs.manifest/v1",
-            format_version: 1,
-            latest_version: latest,
-            default_locale: default_locale.to_string(),
-            versions,
-            locales,
-            routes: route_records,
-            assets: "assets.json",
-            search_indexes,
-            diagnostics: variants
-                .iter()
-                .filter(|variant| variant.is_fallback)
-                .map(|variant| BuildDiagnostic {
-                    severity: "warning",
-                    code: "missing-translation",
-                    message: evin_locales::t!(
-                        "docs-translation-missing",
-                        requested_locale = variant.requested_locale.as_str(),
-                        page = variant.page.slug.as_str(),
-                        content_locale = variant.content_locale.as_str()
-                    ),
-                    version: variant.version.clone(),
-                    locale: variant.requested_locale.clone(),
-                    route: variant.route.clone(),
-                })
-                .collect(),
-        },
-    )?;
     let mut asset_map = BTreeMap::<String, BTreeMap<String, String>>::new();
     for variant in &variants {
         let id = page_id(&variant.version, &variant.locale, &variant.page.slug);
-        let prefix = format!("assets/{}/", variant.asset_key);
+        let prefix = format!("{generation_prefix}/assets/{}/", variant.asset_key);
         let entries = variant
             .assets
             .manifest_entries()
@@ -800,8 +1003,82 @@ fn publish(
             .collect();
         asset_map.insert(id, entries);
     }
-    write_json(&out.join("assets.json"), &asset_map)?;
+    write_json(&generation_out.join("assets.json"), &asset_map)?;
+
+    let generation_id = staged_generation_id(generation_out)?;
+    let final_prefix = format!("generations/{generation_id}");
+    replace_generation_marker(generation_out, &final_prefix)?;
+
+    let mut manifest = Manifest {
+        schema: "evin.docs.manifest/v1",
+        format_version: 1,
+        latest_version: latest,
+        default_locale: default_locale.to_string(),
+        versions,
+        locales,
+        routes: route_records,
+        assets: format!("{generation_prefix}/assets.json"),
+        search_indexes,
+        diagnostics: variants
+            .iter()
+            .filter(|variant| variant.is_fallback)
+            .map(|variant| BuildDiagnostic {
+                severity: "warning",
+                code: "missing-translation",
+                message: evin_locales::t!(
+                    "docs-translation-missing",
+                    requested_locale = variant.requested_locale.as_str(),
+                    page = variant.page.slug.as_str(),
+                    content_locale = variant.content_locale.as_str()
+                ),
+                version: variant.version.clone(),
+                locale: variant.requested_locale.clone(),
+                route: variant.route.clone(),
+            })
+            .collect(),
+    };
+    manifest.assets = manifest.assets.replace(GENERATION_MARKER, &final_prefix);
+    for route in &mut manifest.routes {
+        route.page_file = route.page_file.replace(GENERATION_MARKER, &final_prefix);
+    }
+    for artifact in &mut manifest.search_indexes {
+        artifact.path = artifact.path.replace(GENERATION_MARKER, &final_prefix);
+    }
+    let final_generation = generations.join(&generation_id);
+    if !final_generation.exists() {
+        let staged_path = staged_generation.keep();
+        std::fs::rename(&staged_path, &final_generation).map_err(|error| {
+            diagnostic(
+                IssueCode::new("docs-output-write-failed")
+                    .arg("path", final_generation.display().to_string())
+                    .arg("error", error.to_string()),
+            )
+        })?;
+    }
+    write_json_atomically(&out.join("manifest.json"), &manifest)?;
+    prune_old_generations(&generations, &generation_id);
     Ok((out, variants.len()))
+}
+
+fn prune_old_generations(generations: &Path, current: &str) {
+    let mut entries = std::fs::read_dir(generations)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .collect::<Vec<_>>();
+    entries.sort_by_key(|entry| entry.file_name());
+    let mut retained_previous = false;
+    for entry in entries.into_iter().rev() {
+        if entry.file_name() == current {
+            continue;
+        }
+        if !retained_previous {
+            retained_previous = true;
+        } else {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
 }
 
 pub async fn execute(
@@ -966,29 +1243,44 @@ mod tests {
     }
 
     #[test]
-    fn search_index_write_failure_uses_a_fluent_issue_code() {
+    fn publish_switches_manifest_to_a_complete_staged_generation() {
         let temp = tempfile::tempdir().unwrap();
         let source_root = temp.path().join("docs");
         std::fs::create_dir_all(&source_root).unwrap();
         std::fs::write(source_root.join("guide.md"), "# Guide\n").unwrap();
-        let blocked_index = temp.path().join("dist/docs-data/search/latest/en.bin");
-        std::fs::create_dir_all(&blocked_index).unwrap();
         let with = evin_flow::parse_yaml("source_dir: docs\n").unwrap();
         let config: HeadlessConfig = evin_action_sdk::parse_config(Some(&with)).unwrap();
 
-        let error = publish(temp.path(), &config, &logger()).unwrap_err();
-        assert_eq!(error.code.key, "docs-search-index-write-failed");
-        let path = &error.code.args[0].1;
-        let detail = &error.code.args[1].1;
-        assert_fluent_diagnostic(
-            &error,
-            "docs-search-index-write-failed",
-            evin_locales::t!(
-                "docs-search-index-write-failed",
-                path = path,
-                error = detail
-            ),
+        let (output, _) = publish(temp.path(), &config, &logger()).unwrap();
+        let first_manifest: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(output.join("manifest.json")).unwrap()).unwrap();
+        let first_page = first_manifest["routes"][0]["page_file"].as_str().unwrap();
+        let first_assets = first_manifest["assets"].as_str().unwrap();
+        let first_search = first_manifest["search_indexes"][0]["path"]
+            .as_str()
+            .unwrap();
+        assert!(output.join(first_page).is_file());
+        assert!(output.join(first_assets).is_file());
+        assert!(output.join(first_search).is_file());
+        let first_generation = first_page.split('/').take(2).collect::<Vec<_>>().join("/");
+
+        let first_manifest_bytes = std::fs::read(output.join("manifest.json")).unwrap();
+        publish(temp.path(), &config, &logger()).unwrap();
+        assert_eq!(
+            std::fs::read(output.join("manifest.json")).unwrap(),
+            first_manifest_bytes,
+            "rebuilding unchanged docs must keep stable manifest paths"
         );
+
+        std::fs::write(source_root.join("guide.md"), "# Guide\n\nUpdated.\n").unwrap();
+        publish(temp.path(), &config, &logger()).unwrap();
+        let second_manifest: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(output.join("manifest.json")).unwrap()).unwrap();
+        let second_page = second_manifest["routes"][0]["page_file"].as_str().unwrap();
+        let second_generation = second_page.split('/').take(2).collect::<Vec<_>>().join("/");
+        assert_ne!(first_generation, second_generation);
+        assert!(output.join(first_generation).is_dir());
+        assert!(output.join(second_page).is_file());
     }
 
     #[test]
@@ -1057,6 +1349,25 @@ mod tests {
             "docs-output-write-failed",
             evin_locales::t!(
                 "docs-output-write-failed",
+                path = output.display().to_string(),
+                error = detail
+            ),
+        );
+    }
+
+    #[test]
+    fn search_index_write_failure_uses_a_fluent_issue_code() {
+        let temp = tempfile::tempdir().unwrap();
+        let output = temp.path().join("index.bin");
+        std::fs::create_dir(&output).unwrap();
+
+        let error = write_search_index(&output, b"index").unwrap_err();
+        let detail = std::fs::write(&output, b"index").unwrap_err().to_string();
+        assert_fluent_diagnostic(
+            &error,
+            "docs-search-index-write-failed",
+            evin_locales::t!(
+                "docs-search-index-write-failed",
                 path = output.display().to_string(),
                 error = detail
             ),

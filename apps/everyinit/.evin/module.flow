@@ -6,17 +6,19 @@ tasks:
   dev:
     stage: Preview
     description: "Run the Everyinit Astro site with live documentation data"
+    service: true
+    needs: [main:build]
     steps:
-      - run: npm run dev --workspace @everyinit/site
+      - run: EVIN_BIN=../../target/debug/evin npm run dev --workspace @everyinit/site
 
   build:
     stage: Build
     description: "Build the Everyinit home page and Evin-powered docs routes"
-    needs: [site:generate-middleware-routes]
+    needs: [site:routes]
     steps:
       - run: EVIN_DOCS_PREBUILT=1 npm run build --workspace @everyinit/site
 
-  generate-middleware-routes:
+  routes:
     stage: Build
     description: "Generate the Cloudflare middleware route set from the Evin docs manifest"
     needs: [docs:build]
@@ -26,14 +28,25 @@ tasks:
   preview:
     stage: Preview
     description: "Build and preview at http://127.0.0.1:8788 through Cloudflare Pages"
+    service: true
     needs: [site:build]
+    watch:
+      paths:
+        - docs/**
+        - apps/everyinit/src/**
+        - apps/everyinit/functions/**
+        - apps/everyinit/astro.config.mjs
+        - apps/everyinit/package.json
+        - packages/everyinit/**
+        - package.json
+        - package-lock.json
     steps:
       - run: npm run preview --workspace @everyinit/site
 
   check:
     stage: Check
     description: "Type-check the Everyinit Astro site"
-    needs: [site:generate-middleware-routes]
+    needs: [site:routes]
     steps:
       - run: npm run check --workspace @everyinit/site
 
@@ -47,7 +60,7 @@ tasks:
   verify:
     stage: Test
     description: "Type-check and build the Everyinit site"
-    needs: [site:generate-middleware-routes]
+    needs: [site:routes]
     steps:
       - run: npm run check:locales --workspace @everyinit/site
       - run: npm exec -- oxfmt --check src scripts/check-locales.mjs scripts/generate-middleware-routes.mjs scripts/indexnow-ping.mjs astro.config.mjs functions/_middleware.ts package.json tests/indexnow-ping.test.mjs tests/site.spec.mjs README.md tsconfig.json

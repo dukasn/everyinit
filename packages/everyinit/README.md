@@ -70,6 +70,12 @@ initialized highlighter.
 Framework adapters consume Evin's output; parsing, validation, and route
 semantics remain in the Evin CLI action.
 
+The Vite adapter coalesces edits that arrive during a docs build, refreshes
+both virtual modules after success, and retains the last successful data after
+a build error. Adding or removing a route restarts the dev server so Astro can
+rebuild its route table. The docs action publishes immutable generations and
+switches the manifest only after all referenced files are ready.
+
 The package does not provide ready-made documentation components or a site
 theme. Your app renders the page AST and embeds any SVG string from
 `diagrams[pageId][diagramId]` inline; the diagram ID then remains available to

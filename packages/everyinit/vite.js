@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 
 const publicId = "virtual:evin/docs";
@@ -33,6 +33,10 @@ export default function evinDocs(options = {}) {
   let sourceRoots = [];
   let server;
   let building;
+  let rebuildPending = new Set();
+  let rebuildPromise;
+  let routeSignature;
+  let committedRouteSignature = null;
   let moduleCode;
   let searchModuleCode;
 
@@ -45,6 +49,10 @@ export default function evinDocs(options = {}) {
       if (manifest.schema !== "evin.docs.manifest/v1") {
         throw new Error(`Unsupported Evin docs manifest schema: ${manifest.schema}`);
       }
+      const nextRouteSignature = manifest.routes
+        .map((route) => route.path)
+        .sort()
+        .join("\n");
       const outputRoot = path.dirname(manifestPath);
       const assetsPath = path.resolve(outputRoot, manifest.assets);
       const assets = JSON.parse(await readFile(assetsPath, "utf8"));
@@ -190,12 +198,69 @@ export default function evinDocs(options = {}) {
         `export { searchDocs };`,
         `export default { loadSearchIndex, searchDocs };`,
       ].join("\n");
+      routeSignature = nextRouteSignature;
       sourceRoots = watch.map((entry) => path.resolve(workingDirectory, entry));
       return moduleCode;
     })().finally(() => {
       building = undefined;
     });
     return building;
+  }
+
+  function refreshVirtualModules() {
+    if (!server) return;
+    for (const id of [resolvedId, searchResolvedId]) {
+      const module = server.moduleGraph.getModuleById(id);
+      if (module) server.moduleGraph.invalidateModule(module);
+    }
+    server.ws.send({ type: "full-reload" });
+  }
+
+  function queueRebuild(file) {
+    rebuildPending.add(file);
+    if (rebuildPromise) return rebuildPromise;
+
+    rebuildPromise = (async () => {
+      while (rebuildPending.size > 0) {
+        const changedFiles = [...rebuildPending].sort();
+        rebuildPending.clear();
+        const startedAt = Date.now();
+        const changed = changedFiles
+          .map((entry) => path.relative(workingDirectory, entry).replaceAll("\\", "/"))
+          .join(", ");
+        server?.config.logger.info(`[everyinit/vite] rebuilding docs after ${changed}`);
+        try {
+          await buildData(true);
+          if (rebuildPending.size > 0) continue;
+          const routesChanged =
+            committedRouteSignature !== null && routeSignature !== committedRouteSignature;
+          committedRouteSignature = routeSignature;
+          if (routesChanged && server) {
+            server.config.logger.info("[everyinit/vite] route set changed; restarting Astro dev server");
+            await server.restart();
+          } else {
+            refreshVirtualModules();
+          }
+          server?.config.logger.info(
+            `[everyinit/vite] docs refreshed in ${Date.now() - startedAt}ms`,
+          );
+        } catch (error) {
+          // Keep the last successful modules live so a malformed edit does not
+          // replace working docs data. The next save schedules another build.
+          server?.config.logger.error(
+            `[everyinit/vite] docs build failed after ${changed}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      }
+    })().finally(() => {
+      rebuildPromise = undefined;
+      // A file event can arrive between the loop condition and finally.
+      if (rebuildPending.size > 0) {
+        const [nextFile] = rebuildPending;
+        queueRebuild(nextFile);
+      }
+    });
+    return rebuildPromise;
   }
 
   return {
@@ -210,7 +275,27 @@ export default function evinDocs(options = {}) {
       );
     },
     async buildStart() {
+      if (server && command.length > 0) {
+        let details = `command=${command.join(" ")}`;
+        try {
+          const executable = path.isAbsolute(command[0])
+            ? command[0]
+            : path.resolve(workingDirectory, command[0]);
+          const metadata = await stat(executable);
+          details += ` mtime=${metadata.mtime.toISOString()}`;
+        } catch {
+          // Commands resolved through PATH may not have a stat-able local path.
+        }
+        server.config.logger.info(`[everyinit/vite] docs executable ${details}`);
+      }
+      const startedAt = Date.now();
       await buildData(true);
+      committedRouteSignature = routeSignature;
+      if (server) {
+        server.config.logger.info(
+          `[everyinit/vite] initial docs build completed in ${Date.now() - startedAt}ms`,
+        );
+      }
     },
     resolveId(id) {
       if (id === publicId) return resolvedId;
@@ -234,12 +319,10 @@ export default function evinDocs(options = {}) {
         )
       )
         return;
-      await buildData(true);
-      const module = server?.moduleGraph.getModuleById(resolvedId);
-      if (module && server) {
-        server.moduleGraph.invalidateModule(module);
-        return [module];
-      }
+      // Vite expects returned modules synchronously from this hook. Suppress
+      // its default update now, then reload after the async docs build settles.
+      void queueRebuild(context.file);
+      return [];
     },
   };
 }
