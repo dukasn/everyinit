@@ -7,9 +7,7 @@ import evinDocs from "everyinit/vite";
 
 const appRoot = fileURLToPath(new URL(".", import.meta.url));
 const repositoryRoot = resolve(appRoot, "../..");
-const evinBin = process.env.EVIN_BIN
-  ? resolve(appRoot, process.env.EVIN_BIN)
-  : null;
+const evinBin = process.env.EVIN_BIN ? resolve(appRoot, process.env.EVIN_BIN) : null;
 const docsCommand = evinBin
   ? [evinBin, "run", "docs:build"]
   : ["cargo", "run", "--locked", "-p", "evin", "--", "run", "docs:build"];

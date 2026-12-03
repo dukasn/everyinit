@@ -436,7 +436,6 @@ test("home and documentation pages publish canonical crawler metadata", async ({
     await page.locator('script[type="application/ld+json"]').textContent(),
   );
   expect(docsSchemas.map((schema) => schema["@type"])).toEqual(["TechArticle", "BreadcrumbList"]);
-
 });
 
 test("the docs site renders generated routes and manifest selectors", async ({ page }) => {
