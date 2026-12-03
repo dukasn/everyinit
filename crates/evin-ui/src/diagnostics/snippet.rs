@@ -16,7 +16,7 @@ use console::style;
 use evin_diagnostic::{Diagnostic, FileLocation};
 use evin_io::SourceCache;
 
-use crate::render::{Layout, Theme, layout::crop_line};
+use crate::render::{COLOR_INFO, COLOR_RAIL, Layout, Theme, layout::crop_line};
 
 pub struct SnippetRenderer<'a> {
     pub cache: Option<&'a SourceCache>,
@@ -114,11 +114,11 @@ impl<'a> SnippetRenderer<'a> {
         output.push(format!(
             "{}{}{}{}",
             padding,
-            style("╭─[ ").color256(244),
-            style(&header_text).cyan(),
-            style(" ]").color256(244)
+            style("╭─[ ").color256(COLOR_RAIL),
+            style(&header_text).color256(COLOR_INFO),
+            style(" ]").color256(COLOR_RAIL)
         ));
-        output.push(format!("{}{}", padding, style("│").color256(244)));
+        output.push(format!("{}{}", padding, style("│").color256(COLOR_RAIL)));
 
         // Helper closure: render one source line (1-indexed) as a gutter + content string
         let render_source_line = |l: usize| -> Option<String> {
@@ -141,7 +141,11 @@ impl<'a> SnippetRenderer<'a> {
             );
             // " N │ content"
             let gutter = format!("{:>num_width$} │ ", l);
-            Some(format!("{}{}", style(&gutter).color256(244), cropped))
+            Some(format!(
+                "{}{}",
+                style(&gutter).color256(COLOR_RAIL),
+                cropped
+            ))
         };
 
         for i in (1..=self.context_lines).rev() {
@@ -183,7 +187,7 @@ impl<'a> SnippetRenderer<'a> {
         let target_gutter = format!("{:>num_width$} │ ", line_number);
         output.push(format!(
             "{}{}",
-            style(&target_gutter).color256(244),
+            style(&target_gutter).color256(COLOR_RAIL),
             colored_cropped
         ));
 
@@ -211,7 +215,7 @@ impl<'a> SnippetRenderer<'a> {
 
         output.push(format!(
             "{}{}{} {}",
-            style(&ann_gutter).color256(244),
+            style(&ann_gutter).color256(COLOR_RAIL),
             label_spaces,
             Theme::severity_style(diagnostic.severity, tail),
             Theme::severity_style(diagnostic.severity, &lbl_ellipsized),
@@ -225,7 +229,7 @@ impl<'a> SnippetRenderer<'a> {
         }
 
         // ╰ footer
-        output.push(format!("{}{}", padding, style("╰─").color256(244)));
+        output.push(format!("{}{}", padding, style("╰─").color256(COLOR_RAIL)));
 
         Some(output)
     }

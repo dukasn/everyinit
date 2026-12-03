@@ -493,6 +493,7 @@ impl PipelineEngine {
             let _ = engine_ctx.log_tx.send(LogMessage::TaskStarted {
                 task_name: task_name.clone(),
                 description: task.description.clone(),
+                service: task.service.unwrap_or(false) || task.watch.is_some(),
                 command: task
                     .run
                     .clone()

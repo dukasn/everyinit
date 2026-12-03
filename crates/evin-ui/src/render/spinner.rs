@@ -28,7 +28,6 @@ pub struct Spinner {
 struct SpinnerState {
     message: String,
     running: bool,
-    frame_index: usize,
     cleared: bool,
     start_time: Option<std::time::Instant>,
 }
@@ -48,7 +47,6 @@ impl Spinner {
         let state = Arc::new(Mutex::new(SpinnerState {
             message: String::new(),
             running: false,
-            frame_index: 0,
             cleared: false,
             start_time: None,
         }));
@@ -107,11 +105,10 @@ impl Spinner {
 
                 let mut state_msg = String::new();
                 let mut cleared = false;
-                let mut frame_index = 0;
                 let mut start_time = None;
 
                 {
-                    let mut state = state_clone.lock().unwrap();
+                    let state = state_clone.lock().unwrap();
                     if !state.running {
                         break;
                     }
@@ -120,9 +117,7 @@ impl Spinner {
                         cleared = true;
                     } else {
                         state_msg = state.message.clone();
-                        frame_index = state.frame_index;
                         start_time = state.start_time;
-                        state.frame_index += 1;
                     }
                 }
 
@@ -130,30 +125,18 @@ impl Spinner {
                     continue;
                 }
 
-                let frame = crate::constants::SPINNER_FRAMES
-                    [frame_index % crate::constants::SPINNER_FRAMES.len()];
-
-                let spinner_prefix = theme.success_color.apply_to(frame).to_string();
+                let spinner_prefix = theme.success_color.apply_to(">").to_string();
                 let mut time_suffix = String::new();
                 if let Some(start) = start_time {
                     let secs = start.elapsed().as_secs_f64();
                     let s = crate::utils::format_duration(secs);
-                    let running_symbol = if frame_index.is_multiple_of(2) {
-                        "⟳"
-                    } else {
-                        "↻"
-                    };
-                    time_suffix = format!(
-                        "  {}  {}",
-                        crate::utils::dim(running_symbol),
-                        crate::utils::dim(s)
-                    );
+                    time_suffix = format!("  elapsed={s}");
                 }
 
                 // Live output must occupy exactly one physical row because
                 // redraws clear exactly one row. Reserve the symbol and timer
                 // widths, then crop long task descriptions with an ellipsis.
-                let reserved_width = 3 + console::measure_text_width(&time_suffix);
+                let reserved_width = 2 + console::measure_text_width(&time_suffix);
                 let msg = layout.fit_single_line(&state_msg, reserved_width);
 
                 let _output_guard = output_lock.lock().await;
@@ -165,7 +148,7 @@ impl Spinner {
                 }
                 backend_clone.clear_line().await;
                 backend_clone
-                    .write_str(&format!("{}  {}{}", spinner_prefix, msg, time_suffix))
+                    .write_str(&format!("{} {}{}", spinner_prefix, msg, time_suffix))
                     .await;
                 backend_clone.flush().await;
             }

@@ -109,7 +109,7 @@ fn discovery_commands_emit_valid_file_uris() {
 }
 
 #[test]
-fn terminal_commands_fence_configuration_failures_in_the_resolution_phase() {
+fn terminal_commands_report_configuration_failures_in_the_resolution_phase() {
     let temp = tempdir().unwrap();
     fs::create_dir_all(temp.path().join(".evin")).unwrap();
     fs::write(
@@ -129,14 +129,35 @@ fn terminal_commands_fence_configuration_failures_in_the_resolution_phase() {
         let output = evin().current_dir(temp.path()).args(args).output().unwrap();
         let rendered = output_text(&output);
         assert_eq!(output.status.code(), Some(1), "{rendered}");
-        assert!(rendered.contains("Resolving configuration"), "{rendered}");
-        assert!(rendered.contains("workspace.flow:2:1"), "{rendered}");
         assert!(rendered.contains("workspae:"), "{rendered}");
-        assert!(
-            !rendered.contains("✓  Resolving configuration  →"),
-            "{rendered}"
-        );
-        assert!(rendered.contains("Execution failed"), "{rendered}");
+        if args[0] == "run" {
+            assert!(rendered.contains("> [run:lint]"), "{rendered}");
+            assert!(
+                rendered.contains("code=issue-yaml-parse-failed"),
+                "{rendered}"
+            );
+            assert!(
+                rendered.contains("[task:resolve]        error"),
+                "{rendered}"
+            );
+            assert!(
+                rendered.contains("\\ [run:lint]            failed"),
+                "{rendered}"
+            );
+            assert!(
+                rendered.contains("location=.evin/workspace.flow:2:1"),
+                "{rendered}"
+            );
+            assert!(rendered.contains("2 | workspae:"), "{rendered}");
+        } else {
+            assert!(rendered.contains("Resolving configuration"), "{rendered}");
+            assert!(rendered.contains("workspace.flow:2:1"), "{rendered}");
+            assert!(
+                !rendered.contains("✓  Resolving configuration  →"),
+                "{rendered}"
+            );
+            assert!(rendered.contains("Execution failed"), "{rendered}");
+        }
         if args[0] == "check" {
             assert!(rendered.matches("workspae:").count() >= 2, "{rendered}");
         } else {
@@ -147,6 +168,105 @@ fn terminal_commands_fence_configuration_failures_in_the_resolution_phase() {
             assert!(rendered.contains("debug=true"), "{rendered}");
         }
     }
+}
+
+#[test]
+fn run_parse_errors_suggest_schema_keys_and_keep_debug_context_in_order() {
+    let temp = tempdir().unwrap();
+    fs::create_dir_all(temp.path().join(".evin/release")).unwrap();
+    fs::write(
+        temp.path().join(".evin/workspace.flow"),
+        "workspace:\n  name: diagnostic-test\n  version: \"0.1.0\"\n  include:\n    release: .evin/release/ci.flow\nstages: [Publish]\ntasks: {}\n",
+    )
+    .unwrap();
+    fs::write(
+        temp.path().join(".evin/release/ci.flow"),
+        "#!evin/v1\nnamespace:\n  name: ci\n  description: \"CI automation\"\n\ntasks:\n  require:\n    stage: Publish\n    descrption: \"Require successful CI\"\n",
+    )
+    .unwrap();
+
+    let output = evin()
+        .current_dir(temp.path())
+        .args(["run", "lint", "--debug", "--verbose"])
+        .output()
+        .unwrap();
+    let rendered = output_text(&output);
+    assert_eq!(output.status.code(), Some(1), "{rendered}");
+    assert!(
+        rendered.contains("location=.evin/release/ci.flow:9:5"),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains("unknown field `descrption`"),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains("did you mean `description`?"),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains("9 |     descrption: \"Require successful CI\""),
+        "{rendered}"
+    );
+    assert!(rendered.contains("expected one of"), "{rendered}");
+
+    let position = |needle: &str| {
+        rendered
+            .find(needle)
+            .unwrap_or_else(|| panic!("missing {needle}: {rendered}"))
+    };
+    assert!(position("[E_107]") < position("error    code=issue-yaml-parse-failed"));
+    assert!(position("code=issue-yaml-parse-failed") < position("unknown field `descrption`"));
+    assert!(position("did you mean `description`?") < position("[E_501]"));
+    assert!(position("[E_501]") < position("\\ [task:resolve]"));
+    let run_failure = rendered
+        .lines()
+        .find(|line| line.contains("\\ [run:lint]") && line.contains("failed"))
+        .expect("run failure row");
+    assert!(
+        run_failure.contains("code=issue-yaml-parse-failed"),
+        "{run_failure}"
+    );
+    assert!(!run_failure.contains("reason=failed"), "{run_failure}");
+
+    let compact = evin()
+        .current_dir(temp.path())
+        .args(["run", "lint", "--debug"])
+        .output()
+        .unwrap();
+    let compact_rendered = output_text(&compact);
+    assert_eq!(compact.status.code(), Some(1), "{compact_rendered}");
+    assert!(
+        !compact_rendered.contains("expected one of"),
+        "{compact_rendered}"
+    );
+    assert!(
+        compact_rendered.contains("did you mean `description`?"),
+        "{compact_rendered}"
+    );
+}
+
+#[test]
+fn terminal_output_uses_the_evin_ansi_palette() {
+    let temp = tempdir().unwrap();
+    fs::create_dir_all(temp.path().join(".evin")).unwrap();
+    fs::write(
+        temp.path().join(".evin/workspace.flow"),
+        "#!evin/v1\nworkspae:\n  name: broken-workspace\n  version: \"1.0.0\"\n",
+    )
+    .unwrap();
+
+    let output = evin()
+        .current_dir(temp.path())
+        .env("EVIN_TAPE", "1")
+        .env_remove("NO_COLOR")
+        .args(["run", "lint"])
+        .output()
+        .unwrap();
+    let rendered = output_text(&output);
+    assert_eq!(output.status.code(), Some(1), "{rendered}");
+    assert!(rendered.contains("\u{1b}[97m"), "{rendered}");
+    assert!(rendered.contains("\u{1b}[91m"), "{rendered}");
 }
 
 #[test]
@@ -216,7 +336,13 @@ fn failed_target_returns_the_evin_failure_status() {
         .unwrap();
 
     assert_eq!(output.status.code(), Some(1), "{}", output_text(&output));
-    assert!(output_text(&output).contains("fail"));
+    let rendered = output_text(&output);
+    assert!(rendered.contains("fail"));
+    assert!(
+        rendered.contains("code=issue-task-exit-failed"),
+        "{rendered}"
+    );
+    assert!(!rendered.contains("reason=failed"), "{rendered}");
 }
 
 #[cfg(windows)]

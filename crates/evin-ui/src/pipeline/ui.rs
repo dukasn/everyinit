@@ -15,30 +15,17 @@
 use super::event::UIEvent;
 use super::state::{PendingLog, PipelineState};
 use crate::render::{
-    Layout, Logger, Mode, OutputBackend, SPINNER_FRAMES, SPINNER_TEXT_MIN_LIFETIME_MS, Spinner,
-    StderrBackend, UI_OUTPUT_MIN_DELAY_MS, format_duration,
+    COLOR_DIM, Layout, Logger, Mode, OutputBackend, SPINNER_TEXT_MIN_LIFETIME_MS, Spinner,
+    StderrBackend, UI_OUTPUT_MIN_DELAY_MS, command_detail, format_duration,
 };
 use std::collections::VecDeque;
 use std::sync::Arc;
-
-pub struct DaemonStatusInfo {
-    pub task_name: String,
-    pub name: String,
-    pub display_name: String,
-    pub command: Option<String>,
-    pub status_message: String,
-    pub started_at: std::time::Instant,
-    rendered_lines: usize,
-    last_snapshot: Vec<String>,
-}
 
 pub struct TerminalPresenter {
     pub spin: Spinner,
     pub logger: Logger,
     pub backend: Arc<dyn OutputBackend>,
     last_spinner_update: Option<std::time::Instant>,
-    pub active_daemon_status: Option<DaemonStatusInfo>,
-    pub spinner_frame: usize,
 }
 
 impl TerminalPresenter {
@@ -49,17 +36,24 @@ impl TerminalPresenter {
             logger: Logger::new(layout, backend.clone()),
             backend,
             last_spinner_update: None,
-            active_daemon_status: None,
-            spinner_frame: 0,
         }
     }
 
     pub async fn handle_immediate_events(&mut self, state: &PipelineState, event: &UIEvent) {
         match event {
             UIEvent::PipelineStart { message } => {
-                self.spin.start(message);
+                if state.watch_scope.is_none() {
+                    self.spin.start(message);
+                }
             }
             UIEvent::ItemStarted { .. } => {
+                if state.verbose || state.watch_scope.is_some() {
+                    self.spin.clear().await;
+                    return;
+                }
+                if !self.spin.is_running() {
+                    self.spin.start("");
+                }
                 self.update_spinner_msg(state, true);
                 return;
             }
@@ -78,14 +72,20 @@ impl TerminalPresenter {
                     self.spin.clear().await;
                 }
             }
-            UIEvent::WatchIdle { message } => {
-                if !self.spin.is_running() {
-                    self.spin.start(message);
-                } else {
-                    self.spin
-                        .set_message_with_timer(message, std::time::Instant::now());
-                    self.spin.unclear();
+            UIEvent::WatchIdle { message, .. } => {
+                if state.watch_scope.is_none() {
+                    if !self.spin.is_running() {
+                        self.spin.start(message);
+                    } else {
+                        self.spin
+                            .set_message_with_timer(message, std::time::Instant::now());
+                        self.spin.unclear();
+                    }
+                    return;
                 }
+            }
+            UIEvent::WatchStarted { .. } => {
+                self.spin.stop().await;
                 return;
             }
             _ => {}
@@ -99,7 +99,6 @@ impl TerminalPresenter {
         while let Some(line) = state.pending_output.front() {
             let _ = line;
             self.spin.clear().await;
-            self.clear_live_daemon_view().await;
             let line = state.pending_output.pop_front().unwrap();
             popped = true;
             match &line.log {
@@ -118,15 +117,117 @@ impl TerminalPresenter {
                 PendingLog::Footer { command, flags } => {
                     self.logger.footer(command, flags).await;
                 }
-                PendingLog::Info(msg) => self.logger.info(msg).await,
-                PendingLog::Success(msg) => self.logger.success(msg).await,
-                PendingLog::Error(msg) => self.logger.error(msg).await,
-                PendingLog::Warn(msg) => self.logger.warn(msg).await,
-                PendingLog::Debug(msg) => self.logger.debug(msg).await,
-                PendingLog::Fenced(title, lines, is_error, command) => {
+                PendingLog::Info(msg) => {
+                    if let Some(name) = &state.run_scope {
+                        self.logger
+                            .scope_event("run", name, '|', "info", msg, false)
+                            .await;
+                    } else {
+                        self.logger.info(msg).await;
+                    }
+                }
+                PendingLog::Success(msg) => {
+                    if let Some(name) = &state.run_scope {
+                        self.logger
+                            .scope_event("run", name, '|', "info", msg, false)
+                            .await;
+                    } else {
+                        self.logger.success(msg).await;
+                    }
+                }
+                PendingLog::Error(msg) => {
+                    if let Some(name) = &state.run_scope {
+                        self.logger
+                            .scope_event("run", name, '|', "error", msg, false)
+                            .await;
+                    } else {
+                        self.logger.error(msg).await;
+                    }
+                }
+                PendingLog::Warn(msg) => {
+                    if let Some(name) = &state.run_scope {
+                        self.logger
+                            .scope_event("run", name, '|', "warn", msg, false)
+                            .await;
+                    } else {
+                        self.logger.warn(msg).await;
+                    }
+                }
+                PendingLog::TaskResult {
+                    kind,
+                    name,
+                    marker,
+                    status,
+                    detail,
+                } => {
+                    let nested =
+                        *kind == "attempt" || (*kind == "task" && state.watch_scope.is_some());
                     self.logger
-                        .fenced(title, lines, *is_error, command.as_deref())
+                        .scope_event(kind, name, *marker, status, detail, nested)
                         .await
+                }
+                PendingLog::TaskDiagnosticBody { detail, nested } => {
+                    self.logger.scope_body(detail, *nested).await;
+                }
+                PendingLog::TaskDiagnosticHeader {
+                    name,
+                    status,
+                    detail,
+                    nested,
+                } => {
+                    self.logger
+                        .diagnostic_header(name, status, detail, *nested)
+                        .await;
+                }
+                PendingLog::TaskDiagnosticNote {
+                    name,
+                    detail,
+                    nested,
+                } => {
+                    self.logger.diagnostic_note(name, detail, *nested).await;
+                }
+                PendingLog::TaskOutput(line) => {
+                    self.logger
+                        .task_output(line, state.watch_scope.is_some())
+                        .await
+                }
+                PendingLog::DebugContinuation { message, nested } => {
+                    self.logger.debug_continuation(message, *nested).await;
+                }
+                PendingLog::Debug(msg) => {
+                    if let Some(name) = &state.run_scope {
+                        for detail in msg {
+                            self.logger
+                                .scope_event("run", name, '|', "info", detail, false)
+                                .await;
+                        }
+                    } else {
+                        self.logger.debug(msg).await;
+                    }
+                }
+                PendingLog::Fenced(title, lines, is_error, command) => {
+                    if state.run_scope.is_some() {
+                        if let Some(command) = command {
+                            self.logger
+                                .task_output(&command_detail(command), state.watch_scope.is_some())
+                                .await;
+                        }
+                        if !title.starts_with("╭─") {
+                            self.logger
+                                .task_output(title, state.watch_scope.is_some())
+                                .await;
+                        }
+                        for output in lines {
+                            self.logger
+                                .task_output(output, state.watch_scope.is_some())
+                                .await;
+                        }
+                        let _ = is_error;
+                    } else {
+                        self.logger
+                            .fenced(title, lines, *is_error, command.as_deref())
+                            .await
+                    }
                 }
                 PendingLog::Intro(msg) => self.logger.intro(msg).await,
                 PendingLog::Summary(title, items) => self.logger.summary(title, items).await,
@@ -134,149 +235,88 @@ impl TerminalPresenter {
                 PendingLog::Remark(msg) => self.logger.remark(msg).await,
                 PendingLog::Outro(msg) => self.logger.outro(msg).await,
                 PendingLog::OutroCancel(msg) => self.logger.outro_cancel(msg).await,
-                PendingLog::Restarting {
-                    display_name,
-                    duration,
-                } => {
-                    self.logger
-                        .reloading(display_name, &format_duration(duration.as_secs_f64()))
-                        .await
-                }
                 PendingLog::DaemonStarted {
                     task_name,
                     display_name,
                     startup_duration,
                     status_message,
                 } => {
-                    // Transfer exclusive ownership of the live terminal row
-                    // from the ordinary task spinner to the daemon panel.
                     self.spin.stop().await;
-                    if self.backend.is_terminal() {
-                        let _ = console::Term::stderr().hide_cursor();
-                    }
+                    let detail = format!(
+                        "elapsed={} status=\"{}\" label=\"{}\"",
+                        format_duration(startup_duration.as_secs_f64()),
+                        status_message.replace('"', "'"),
+                        display_name.replace('"', "'")
+                    );
                     self.logger
-                        .daemon_started(
-                            display_name,
-                            &format_duration(startup_duration.as_secs_f64()),
+                        .scope_event(
+                            "task",
+                            task_name,
+                            '~',
+                            "ready",
+                            &detail,
+                            state.watch_scope.is_some(),
                         )
                         .await;
-                    self.active_daemon_status = Some(DaemonStatusInfo {
-                        task_name: task_name.clone(),
-                        name: task_name.clone(),
-                        display_name: display_name.clone(),
-                        command: state
-                            .tracker
-                            .get(task_name)
-                            .and_then(|task| task.command.clone()),
-                        status_message: status_message.clone(),
-                        started_at: std::time::Instant::now(),
-                        rendered_lines: 0,
-                        last_snapshot: Vec::new(),
-                    });
                 }
                 PendingLog::DaemonStatus {
-                    name: _,
+                    name,
                     status_message,
                 } => {
-                    if let Some(ref mut ds) = self.active_daemon_status {
-                        ds.status_message = status_message.clone();
-                    }
+                    self.logger
+                        .scope_event(
+                            "task",
+                            name,
+                            '~',
+                            "live",
+                            &format!("status=\"{}\"", status_message.replace('"', "'")),
+                            state.watch_scope.is_some(),
+                        )
+                        .await;
                 }
                 PendingLog::DaemonStopped {
                     name,
                     duration,
                     failed,
+                    warnings,
                 } => {
-                    self.active_daemon_status = None;
-                    if self.backend.is_terminal() {
-                        let _ = console::Term::stderr().show_cursor();
-                    }
+                    let warnings = if *warnings > 0 {
+                        format!(" warnings={warnings}")
+                    } else {
+                        String::new()
+                    };
                     self.logger
-                        .daemon_stopped(name, &format_duration(duration.as_secs_f64()), *failed)
+                        .scope_event(
+                            "task",
+                            name,
+                            '\\',
+                            if *failed { "failed" } else { "stopped" },
+                            &format!(
+                                "uptime={}{}",
+                                format_duration(duration.as_secs_f64()),
+                                warnings
+                            ),
+                            state.watch_scope.is_some(),
+                        )
                         .await;
                 }
             }
         }
 
-        if popped && (state.tracker.running_count() > 0 || self.spin.is_running()) {
+        if popped && !state.verbose && (state.tracker.running_count() > 0 || self.spin.is_running())
+        {
             self.spin.unclear();
         }
 
-        if self.active_daemon_status.is_some() {
-            self.render_live_daemon_panel(state).await;
-        } else if !flushing {
+        if !flushing {
             self.update_spinner_msg(state, false);
         } else {
             self.spin.clear().await;
         }
     }
 
-    /// The daemon view consists of a fixed-height fence followed by one
-    /// transient status line. Clear the status first, then walk back over the
-    /// fence so the next render starts at its top border.
-    async fn clear_live_daemon_view(&mut self) {
-        let Some(panel) = self.active_daemon_status.as_mut() else {
-            return;
-        };
-        if self.backend.is_terminal() {
-            self.backend.clear_line().await;
-            if panel.rendered_lines > 0 {
-                self.backend
-                    .clear_previous_lines(panel.rendered_lines)
-                    .await;
-            }
-        }
-        panel.rendered_lines = 0;
-        panel.last_snapshot.clear();
-    }
-
-    async fn render_live_daemon_panel(&mut self, state: &PipelineState) {
-        let Some(panel) = self.active_daemon_status.as_mut() else {
-            return;
-        };
-        let Some(task) = state.tracker.get(&panel.task_name) else {
-            return;
-        };
-
-        let start = task.daemon_output.len().saturating_sub(8);
-        let lines = task.daemon_output[start..].to_vec();
-        let snapshot = lines.clone();
-
-        if !self.backend.is_terminal() {
-            return;
-        }
-        if panel.last_snapshot != snapshot {
-            self.backend.clear_line().await;
-            if panel.rendered_lines > 0 {
-                self.backend
-                    .clear_previous_lines(panel.rendered_lines)
-                    .await;
-            }
-            let rendered = self.logger.fenced_lines(
-                &format!("(task) ↩ {}", panel.name),
-                &lines,
-                task.daemon_had_error,
-                panel.command.as_deref(),
-            );
-            for line in &rendered {
-                self.backend.write_line(line).await;
-            }
-            panel.rendered_lines = rendered.len();
-            panel.last_snapshot = snapshot;
-        } else {
-            self.backend.clear_line().await;
-        }
-        let elapsed = format_duration(panel.started_at.elapsed().as_secs_f64());
-        let frame_symbol = SPINNER_FRAMES[self.spinner_frame % SPINNER_FRAMES.len()];
-        self.spinner_frame = (self.spinner_frame + 1) % SPINNER_FRAMES.len();
-        self.logger
-            .daemon_status_line(frame_symbol, &panel.display_name, &elapsed)
-            .await;
-        self.backend.flush().await;
-    }
-
     fn update_spinner_msg(&mut self, state: &PipelineState, force: bool) {
-        if state.finished {
+        if state.finished || state.verbose || state.watch_scope.is_some() {
             return;
         }
 
@@ -290,9 +330,14 @@ impl TerminalPresenter {
 
         let count = state.tracker.running_count();
         if count > 0
-            && let Some(latest_task) = state.tracker.get_latest_running_task()
+            && let Some((task_name, latest_task)) = state.tracker.get_latest_running_task_entry()
         {
-            let msg = latest_task.display_name.clone();
+            let command = latest_task
+                .command
+                .as_deref()
+                .map(|command| format!(" $ {command}"))
+                .unwrap_or_default();
+            let msg = format!("[task:{task_name}] started{command}");
 
             self.spin
                 .set_message_with_timer(&msg, latest_task.start_time);
@@ -309,7 +354,7 @@ pub fn build_pipeline_summary_items(
     peak_memory_kb: Option<f64>,
 ) -> Vec<String> {
     let mut items = Vec::new();
-    let dim = console::Style::new().color256(244);
+    let dim = console::Style::new().color256(COLOR_DIM);
     let bold = console::Style::new().bold();
 
     if mode == Mode::DryRun {
@@ -420,7 +465,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn non_terminal_daemon_emits_one_final_fence_without_redraw() {
+    async fn non_terminal_daemon_emits_a_linear_lifecycle_and_streams_output() {
         let backend = Arc::new(RecordingBackend::new(false));
         let mut ui = PipelineUI::with_backend(Mode::Normal, false, false, true, backend.clone());
         emit(
@@ -464,20 +509,389 @@ mod tests {
         assert_eq!(
             lines
                 .iter()
-                .filter(|line| line.contains("╭─(task) ↩ docs:serve"))
+                .filter(|line| line.contains("(task) ↩ docs:serve"))
                 .count(),
-            1
+            0
         );
         assert!(
             lines
                 .iter()
-                .any(|line| line.contains("Scanning documentation files"))
+                .any(|line| line.contains("|   Scanning documentation files"))
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("> [task:docs:serve]") && line.contains("started"))
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("~ [task:docs:serve]") && line.contains("ready"))
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("\\ [task:docs:serve]") && line.contains("stopped"))
         );
         assert_eq!(*backend.cleared_previous.lock().unwrap(), 0);
     }
 
     #[tokio::test]
-    async fn terminal_daemon_redraws_its_live_fence_below_an_animated_lifecycle_line() {
+    async fn watch_lifecycle_is_nested_inside_the_invocation_scope() {
+        let backend = Arc::new(RecordingBackend::new(false));
+        let mut ui = PipelineUI::with_backend(Mode::Normal, false, false, true, backend.clone());
+        emit(
+            &mut ui,
+            UIEvent::RunStarted {
+                name: "site:preview".into(),
+            },
+        )
+        .await;
+        emit(
+            &mut ui,
+            UIEvent::WatchStarted {
+                name: "site:preview".into(),
+                paths: vec!["docs/**".into(), "apps/everyinit/src/**".into()],
+            },
+        )
+        .await;
+        emit(
+            &mut ui,
+            UIEvent::ItemStarted {
+                name: "site:build".into(),
+                description: None,
+                command: Some("npm run build".into()),
+            },
+        )
+        .await;
+        emit(
+            &mut ui,
+            UIEvent::RawOutput {
+                name: "site:build".into(),
+                message: "57 pages built".into(),
+            },
+        )
+        .await;
+        emit(
+            &mut ui,
+            UIEvent::ItemFinished {
+                name: "site:build".into(),
+                failed: false,
+                unverified: false,
+                cancelled: false,
+                duration: std::time::Duration::from_millis(1500),
+            },
+        )
+        .await;
+        emit(
+            &mut ui,
+            UIEvent::WatchAttemptFinished {
+                succeeded: true,
+                duration: std::time::Duration::from_secs(2),
+            },
+        )
+        .await;
+        emit(
+            &mut ui,
+            UIEvent::WatchIdle {
+                message: "watching for changes".into(),
+                waiting_for_fix: false,
+            },
+        )
+        .await;
+        emit(
+            &mut ui,
+            UIEvent::WatchStopped {
+                succeeded: true,
+                reason: "sigint".into(),
+            },
+        )
+        .await;
+        emit(
+            &mut ui,
+            UIEvent::RunFinished {
+                succeeded: false,
+                stopped: true,
+                duration: std::time::Duration::from_secs(10),
+                detail: "reason=sigint".into(),
+            },
+        )
+        .await;
+        let lines = backend.lines.lock().unwrap();
+        let index = |needle: &str| lines.iter().position(|line| line.contains(needle)).unwrap();
+        assert!(index("> [run:site:preview]") < index("> [watch:site:preview]"));
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("paths=docs/**,apps/everyinit/src/**"))
+        );
+        assert!(index("> [watch:site:preview]") < index("| > [attempt:01]"));
+        assert!(index("| > [attempt:01]") < index("| > [task:site:build]"));
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("|   |   57 pages built"))
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("\\ [attempt:01]") && line.contains("ok"))
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|line| { line.contains("~ [watch:site:preview]") && line.contains("live") })
+        );
+        assert!(index("\\ [watch:site:preview]") < index("\\ [run:site:preview]"));
+    }
+
+    #[tokio::test]
+    async fn run_diagnostics_use_aligned_scope_rows_with_hints() {
+        let backend = Arc::new(RecordingBackend::new(false));
+        let mut ui = PipelineUI::with_backend(Mode::Normal, false, false, false, backend.clone());
+        let source_path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/pipeline/ui.rs");
+        let source = std::fs::read_to_string(source_path).unwrap();
+        let source_offset = source
+            .find("run_diagnostics_use_aligned_scope_rows_with_hints")
+            .unwrap();
+        let source_line = source[..source_offset]
+            .bytes()
+            .filter(|byte| *byte == b'\n')
+            .count()
+            + 1;
+        emit(
+            &mut ui,
+            UIEvent::RunStarted {
+                name: "verify".into(),
+            },
+        )
+        .await;
+        emit(
+            &mut ui,
+            UIEvent::ItemStarted {
+                name: "lint".into(),
+                description: None,
+                command: None,
+            },
+        )
+        .await;
+        emit(
+            &mut ui,
+            UIEvent::Diagnostic {
+                item_name: "lint".into(),
+                diagnostic: evin_diagnostic::Diagnostic::new(
+                    "Deprecated setting",
+                    evin_diagnostic::IssueCode::new("W_701"),
+                )
+                .with_severity(evin_diagnostic::Severity::Warning)
+                .with_hint("rename on.hook to on.hooks")
+                .with_file_span(
+                    source_path,
+                    source_offset,
+                    12,
+                    Some("diagnostic test".into()),
+                ),
+                message: "The on.hook setting is deprecated.".into(),
+            },
+        )
+        .await;
+        emit(
+            &mut ui,
+            UIEvent::ItemFinished {
+                name: "lint".into(),
+                failed: false,
+                unverified: false,
+                cancelled: false,
+                duration: std::time::Duration::from_millis(100),
+            },
+        )
+        .await;
+        emit(
+            &mut ui,
+            UIEvent::RunFinished {
+                succeeded: true,
+                stopped: false,
+                duration: std::time::Duration::from_millis(100),
+                detail: String::new(),
+            },
+        )
+        .await;
+
+        let lines = backend.lines.lock().unwrap();
+        assert!(lines.iter().any(|line| {
+            line.contains("| [task:lint]") && line.contains("warn") && line.contains("code=W_701")
+        }));
+        assert!(lines.iter().any(|line| {
+            line.contains("| [task:lint]")
+                && line.contains("note")
+                && line.contains("hint=rename on.hook to on.hooks")
+        }));
+        assert!(!lines.iter().any(|line| line.contains("╭─(error)")));
+        let diagnostic_rows = lines.join(" ");
+        assert!(
+            diagnostic_rows.contains(&format!("{source_line} |"))
+                && diagnostic_rows.contains("async fn"),
+            "diagnostic rows: {lines:?}"
+        );
+        assert!(lines.iter().any(|line| {
+            line.contains("\\ [run:verify]")
+                && line.contains("tasks=1/1")
+                && line.contains("warnings=1")
+        }));
+    }
+
+    #[tokio::test]
+    async fn verbose_debug_records_and_output_stay_inside_the_task_scope() {
+        let backend = Arc::new(RecordingBackend::new(false));
+        let mut ui = PipelineUI::with_backend(Mode::Debug, false, true, true, backend.clone());
+        emit(
+            &mut ui,
+            UIEvent::RunStarted {
+                name: "build".into(),
+            },
+        )
+        .await;
+        emit(
+            &mut ui,
+            UIEvent::ItemStarted {
+                name: "build".into(),
+                description: None,
+                command: Some("(cmd) cargo build --workspace --locked".into()),
+            },
+        )
+        .await;
+        emit(
+            &mut ui,
+            UIEvent::RawOutput {
+                name: "build".into(),
+                message: String::new(),
+            },
+        )
+        .await;
+        emit(
+            &mut ui,
+            UIEvent::RawOutput {
+                name: "build".into(),
+                message: "Finished dev profile".into(),
+            },
+        )
+        .await;
+        for message in [
+            "[E_202] task_id=build in_degree=0",
+            "[E_105] target=apps/a/.evin/module.flow name=a tasks=3",
+            "[E_105] target=apps/b/.evin/module.flow name=b tasks=4",
+            "[E_602] env_vars=5 (default)",
+            "[E_603] duration_ms=35 exit_code=0",
+        ] {
+            emit(
+                &mut ui,
+                UIEvent::StructuralDebug {
+                    name: "build".into(),
+                    message: message.into(),
+                    snapshot_key: None,
+                },
+            )
+            .await;
+        }
+        emit(
+            &mut ui,
+            UIEvent::ItemFinished {
+                name: "build".into(),
+                failed: false,
+                unverified: false,
+                cancelled: false,
+                duration: std::time::Duration::from_millis(40),
+            },
+        )
+        .await;
+        emit(
+            &mut ui,
+            UIEvent::RunFinished {
+                succeeded: true,
+                stopped: false,
+                duration: std::time::Duration::from_millis(50),
+                detail: String::new(),
+            },
+        )
+        .await;
+
+        let lines = backend.lines.lock().unwrap();
+        let index = |needle: &str| lines.iter().position(|line| line.contains(needle)).unwrap();
+        assert!(index("> [task:build]") < index("[E_202]"));
+        assert!(index("[E_202]") < index("[E_603]"));
+        assert!(index("[E_603]") < index("\\ [task:build]"));
+        assert!(index("Finished dev profile") < index("\\ [task:build]"));
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("$ cargo build --workspace"))
+        );
+        assert!(!lines.iter().any(|line| line.contains("$ (cmd)")));
+        assert!(
+            lines
+                .iter()
+                .any(|line| { line.contains("[E_105]") && !line.contains("[task:build]") })
+        );
+        let module_records = lines
+            .iter()
+            .filter(|line| line.contains("[E_105]"))
+            .collect::<Vec<_>>();
+        assert_eq!(module_records.len(), 2);
+        assert!(module_records[0].contains("[task:build]"));
+        assert!(!module_records[1].contains("[task:build]"));
+        assert!(!lines.iter().any(|line| line.trim() == "|"));
+    }
+
+    #[tokio::test]
+    async fn critical_configuration_diagnostic_closes_the_run_as_critical() {
+        let backend = Arc::new(RecordingBackend::new(false));
+        let mut ui = PipelineUI::with_backend(Mode::Normal, false, false, false, backend.clone());
+        emit(
+            &mut ui,
+            UIEvent::RunStarted {
+                name: "verify".into(),
+            },
+        )
+        .await;
+        emit(
+            &mut ui,
+            UIEvent::Diagnostic {
+                item_name: "resolve".into(),
+                diagnostic: evin_diagnostic::Diagnostic::new(
+                    "Dependency cycle",
+                    evin_diagnostic::IssueCode::new("issue-cycle-detected"),
+                ),
+                message: "dependency cycle detected".into(),
+            },
+        )
+        .await;
+        emit(&mut ui, UIEvent::PipelineState { success: false }).await;
+        emit(
+            &mut ui,
+            UIEvent::RunFinished {
+                succeeded: false,
+                stopped: false,
+                duration: std::time::Duration::from_millis(12),
+                detail: "tasks=0/4".into(),
+            },
+        )
+        .await;
+
+        let lines = backend.lines.lock().unwrap();
+        assert!(lines.iter().any(|line| {
+            line.contains("| [task:resolve]")
+                && line.contains("critical")
+                && line.contains("code=issue-cycle-detected")
+        }));
+        assert!(
+            lines
+                .iter()
+                .any(|line| { line.contains("\\ [run:verify]") && line.contains("critical") })
+        );
+    }
+
+    #[tokio::test]
+    async fn terminal_daemon_uses_scrollback_rows_without_redrawing_a_panel() {
         let backend = Arc::new(RecordingBackend::new(true));
         let mut ui = PipelineUI::with_backend(Mode::Normal, false, false, true, backend.clone());
         emit(
@@ -516,22 +930,42 @@ mod tests {
         )
         .await;
 
-        assert!(*backend.cleared_previous.lock().unwrap() > 0);
+        assert_eq!(*backend.cleared_previous.lock().unwrap(), 0);
         let lines = backend.lines.lock().unwrap();
         assert!(
             lines
                 .iter()
-                .any(|line| line.contains("│") && line.contains("Scanning documentation files"))
+                .any(|line| line.contains("|   Scanning documentation files"))
         );
         assert!(lines.iter().any(|line| {
             let plain = console::strip_ansi_codes(line);
-            plain.contains("daemon - Serve live-reloading documentation dev server")
-                && !plain.contains("│")
+            plain.contains("~ [task:docs:serve]") && plain.contains("ready")
+        }));
+        assert!(!lines.iter().any(|line| line.contains("╭─")));
+    }
+
+    #[tokio::test]
+    async fn tty_progress_redraws_the_aligned_task_start_row() {
+        let backend = Arc::new(RecordingBackend::new(true));
+        let mut ui = PipelineUI::with_backend(Mode::Normal, false, false, false, backend.clone());
+        ui.handle_event(UIEvent::ItemStarted {
+            name: "build".into(),
+            description: None,
+            command: Some("cargo build".into()),
+        })
+        .await;
+        ui.tick(false).await;
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        ui.presenter.spin.stop().await;
+
+        let lines = backend.lines.lock().unwrap();
+        assert!(lines.iter().any(|line| {
+            line.contains("> [task:build] started $ cargo build") && line.contains("elapsed=")
         }));
     }
 
     #[tokio::test]
-    async fn daemon_fence_uses_the_builtin_action_label() {
+    async fn daemon_start_row_keeps_the_builtin_action_command() {
         let backend = Arc::new(RecordingBackend::new(false));
         let mut ui = PipelineUI::with_backend(Mode::Normal, false, false, true, backend.clone());
         emit(
@@ -571,20 +1005,34 @@ mod tests {
         )
         .await;
 
+        let lines = backend.lines.lock().unwrap();
+        assert!(lines.iter().any(|line| {
+            line.contains("> [task:docs:serve]") && line.contains("$ evin/docs@v1")
+        }));
         assert!(
-            backend
-                .lines
-                .lock()
-                .unwrap()
+            lines
                 .iter()
-                .any(|line| line.contains("╰─(action) ↩ evin/docs@v1"))
+                .any(|line| line.contains("|   Documentation site generated"))
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|line| { line.contains("\\ [task:docs:serve]") && line.contains("stopped") })
         );
     }
 
     #[tokio::test]
-    async fn restart_freezes_daemon_watch_events_and_preserves_history() {
+    async fn watch_changes_use_linear_scopes_and_preserve_history() {
         let backend = Arc::new(RecordingBackend::new(false));
         let mut ui = PipelineUI::with_backend(Mode::Normal, false, false, true, backend.clone());
+        emit(
+            &mut ui,
+            UIEvent::WatchStarted {
+                name: "site:preview".to_string(),
+                paths: vec!["docs/**".into()],
+            },
+        )
+        .await;
         emit(
             &mut ui,
             UIEvent::ItemStarted {
@@ -641,22 +1089,27 @@ mod tests {
         assert!(
             lines
                 .iter()
-                .any(|line| line.contains("change   crates/evin/src/main.rs"))
+                .any(|line| line.contains("^ [watch:site:preview]") && line.contains("change"))
         );
         assert!(
             lines
                 .iter()
-                .any(|line| line.contains("restart  source change detected"))
+                .any(|line| line.contains("> [watch:site:preview]") && line.contains("watching"))
         );
         assert!(
             lines
                 .iter()
-                .any(|line| line.contains("reload - Serve documentation") && line.contains("1.2s"))
+                .any(|line| line.contains("\\ [attempt:01]") && line.contains("stopped"))
         );
         assert!(
             lines
                 .iter()
-                .any(|line| line.contains("╰─(action) ↩ evin/docs@v1"))
+                .any(|line| line.contains("| > [attempt:02]") && line.contains("started"))
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("\\ [task:docs:serve]") && line.contains("stopped"))
         );
     }
 
@@ -667,7 +1120,7 @@ mod tests {
         emit(
             &mut ui,
             UIEvent::ItemStarted {
-                name: "Resolving configuration".to_string(),
+                name: "resolve".to_string(),
                 description: None,
                 command: None,
             },
@@ -679,14 +1132,14 @@ mod tests {
         ui.last_event_tick = Some(std::time::Instant::now());
         for index in 0..16 {
             ui.handle_event(UIEvent::StructuralDebug {
-                name: "Resolving configuration".to_string(),
+                name: "resolve".to_string(),
                 message: format!("[E_1{index:02}] count={index}"),
                 snapshot_key: None,
             })
             .await;
         }
         ui.handle_event(UIEvent::ItemFinished {
-            name: "Resolving configuration".to_string(),
+            name: "resolve".to_string(),
             failed: false,
             unverified: false,
             cancelled: false,
@@ -697,12 +1150,12 @@ mod tests {
         ui.tick(false).await;
 
         assert!(ui.event_queue.is_empty());
-        assert!(!ui.state.tracker.is_running("Resolving configuration"));
+        assert!(!ui.state.tracker.is_running("resolve"));
         let lines = backend.lines.lock().unwrap();
         assert!(
-            lines.iter().any(|line| {
-                line.contains("Resolving configuration") && line.contains("12.0ms")
-            })
+            lines
+                .iter()
+                .any(|line| { line.contains("[task:resolve]") && line.contains("elapsed=12.0ms") })
         );
     }
 
@@ -783,6 +1236,15 @@ mod tests {
 
         emit(
             &mut ui,
+            UIEvent::WatchStarted {
+                name: "site:preview".to_string(),
+                paths: vec!["docs/**".into()],
+            },
+        )
+        .await;
+
+        emit(
+            &mut ui,
             UIEvent::Error {
                 message: "Execution failed; watching for the next change".to_string(),
             },
@@ -793,11 +1255,12 @@ mod tests {
             &mut ui,
             UIEvent::WatchIdle {
                 message: "watching for file changes...".to_string(),
+                waiting_for_fix: true,
             },
         )
         .await;
 
-        // Raw watch chatter outside active daemon must be suppressed
+        // Watch changes are rendered as structured lifecycle events.
         emit(
             &mut ui,
             UIEvent::WatchEvent {
@@ -836,15 +1299,26 @@ mod tests {
                 .iter()
                 .any(|line| { line.contains("╰") && line.contains("Execution aborted") })
         );
-        // Gutter spine '│' must connect to the reload line
-        assert!(lines.iter().any(|line| line == "│"));
-        // Raw watch events must be suppressed
-        assert!(!lines.iter().any(|line| line.contains("19:39:37  change")));
-        assert!(!lines.iter().any(|line| line.contains("19:39:37  restart")));
-        // Reload step must render
         assert!(lines.iter().any(|line| {
-            line.contains("reload - Serve live-reloading documentation dev server")
+            line.contains("^ [watch:site:preview]")
+                && line.contains("path=crates/esh/src/runtime/builtins/flow.rs")
         }));
+        assert!(!lines.iter().any(|line| line.contains("19:39:37  restart")));
+        assert!(
+            lines.iter().any(|line| {
+                line.contains("~ [watch:site:preview]") && line.contains("waiting")
+            })
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("\\ [attempt:01]") && line.contains("stopped"))
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("| > [attempt:02]") && line.contains("started"))
+        );
     }
 
     #[tokio::test]
@@ -864,6 +1338,7 @@ mod tests {
             &mut ui,
             UIEvent::WatchIdle {
                 message: "watching for file changes...".to_string(),
+                waiting_for_fix: true,
             },
         )
         .await;
@@ -943,14 +1418,32 @@ impl PipelineUI {
         // A cleared spinner is still an active animation task. Stop it before
         // the next watch session starts so redraw loops cannot accumulate.
         self.presenter.spin.stop().await;
-        self.presenter.clear_live_daemon_view().await;
-        self.presenter.active_daemon_status = None;
+        let watch_scope = self.state.watch_scope.clone();
+        let watch_attempt = self.state.watch_attempt;
+        let watch_attempt_open = self.state.watch_attempt_open;
+        let run_scope = self.state.run_scope.clone();
+        let task_count = self.state.task_count;
+        let task_success_count = self.state.task_success_count;
+        let task_failure_count = self.state.task_failure_count;
+        let task_stopped_count = self.state.task_stopped_count;
+        let task_skipped_count = self.state.task_skipped_count;
+        let warning_total = self.state.warning_total;
         self.state = PipelineState::new(
             self.state.mode,
             self.state.silent_success,
             self.state.debug_enabled,
             self.state.verbose,
         );
+        self.state.watch_scope = watch_scope;
+        self.state.watch_attempt = watch_attempt;
+        self.state.watch_attempt_open = watch_attempt_open;
+        self.state.run_scope = run_scope;
+        self.state.task_count = task_count;
+        self.state.task_success_count = task_success_count;
+        self.state.task_failure_count = task_failure_count;
+        self.state.task_stopped_count = task_stopped_count;
+        self.state.task_skipped_count = task_skipped_count;
+        self.state.warning_total = warning_total;
         self.event_queue.clear();
         self.last_event_tick = None;
     }
@@ -981,7 +1474,6 @@ impl PipelineUI {
         self.state.ingest(UIEvent::PipelineState { success: false });
         self.presenter.tick(&mut self.state, true).await;
         self.presenter.spin.stop().await;
-        self.presenter.clear_live_daemon_view().await;
         self.state.ingest(UIEvent::OutroCancel { message });
         self.presenter.tick(&mut self.state, true).await;
     }
@@ -1001,6 +1493,27 @@ impl PipelineUI {
 
     pub async fn tick(&mut self, flushing: bool) {
         let now = std::time::Instant::now();
+
+        let newly_live = self
+            .state
+            .tracker
+            .running_tasks
+            .iter()
+            .filter_map(|name| {
+                self.state.tracker.get(name).and_then(|task| {
+                    (task.service
+                        && !task.live_shown
+                        && now.duration_since(task.start_time).as_secs() >= 5)
+                        .then(|| name.clone())
+                })
+            })
+            .collect::<Vec<_>>();
+        for name in newly_live {
+            if let Some(task) = self.state.tracker.get_mut(&name) {
+                task.live_shown = true;
+            }
+            self.state.ingest(UIEvent::TaskLive { name });
+        }
 
         if flushing {
             while let Some(event) = self.event_queue.pop_front() {

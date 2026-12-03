@@ -83,6 +83,7 @@ pub enum LogMessage {
         task_name: String,
         description: Option<String>,
         command: Option<String>,
+        service: bool,
     },
     TaskStepStarted {
         task_name: String,
@@ -807,6 +808,7 @@ impl RunnerContext {
 
 fn emit_config_debug(logger: &Logger, report: &mut evin_flow::ConfigReport) {
     report.overrides.sort();
+    report.overrides.dedup();
     logger.debug_event(debug::ActionConfig {
         overrides: report.overrides.len(),
         defaults: report.defaults.len(),
@@ -1039,7 +1041,12 @@ mod tests {
             std::sync::Arc::new(secrets::SecretsProvider::default()),
         );
         let mut report = evin_flow::ConfigReport {
-            overrides: vec!["title".to_string(), "mode".to_string()],
+            overrides: vec![
+                "title".to_string(),
+                "mode".to_string(),
+                "source_dir".to_string(),
+                "source_dir".to_string(),
+            ],
             defaults: vec!["port".to_string(), "theme".to_string()],
         };
 
@@ -1055,11 +1062,15 @@ mod tests {
         assert_eq!(
             record.payload,
             vec![
-                ("overrides", debug::DebugValue::Unsigned(2)),
+                ("overrides", debug::DebugValue::Unsigned(3)),
                 ("defaults", debug::DebugValue::Unsigned(2)),
                 (
                     "override_keys",
-                    debug::DebugValue::List(vec!["mode".into(), "title".into()])
+                    debug::DebugValue::List(vec![
+                        "mode".into(),
+                        "source_dir".into(),
+                        "title".into(),
+                    ])
                 ),
             ]
         );

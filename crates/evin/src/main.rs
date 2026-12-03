@@ -18,6 +18,7 @@
 static ALLOCATOR: peak_alloc::PeakAlloc = peak_alloc::PeakAlloc;
 
 use clap::{Parser, Subcommand, ValueEnum};
+use globset::Glob;
 
 pub mod commands;
 pub mod engine;
@@ -46,8 +47,23 @@ struct Cli {
     #[arg(long, global = true, help = evin_locales::t!("debug-help"))]
     debug: bool,
 
+    #[arg(
+        long = "debug-path",
+        global = true,
+        action = clap::ArgAction::Append,
+        value_parser = validate_debug_path,
+        help = "Show matching module discovery paths and summarize the rest"
+    )]
+    debug_path: Vec<String>,
+
     #[command(subcommand)]
     command: Commands,
+}
+
+fn validate_debug_path(value: &str) -> Result<String, String> {
+    Glob::new(value)
+        .map(|_| value.to_string())
+        .map_err(|error| format!("invalid debug path glob '{value}': {error}"))
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -206,6 +222,10 @@ async fn main() {
         None
     };
     let watch_mode = initial_watch_spec.is_some();
+    let run_target = match &cli.command {
+        Commands::Run { target, .. } => Some(target.clone()),
+        _ => None,
+    };
 
     let (event_format, include_event_output) = match &cli.command {
         Commands::Run {
@@ -233,9 +253,19 @@ async fn main() {
 
     let ui_handle = tokio::spawn(crate::events::run_ui_reporter(
         ui_rx,
-        presentation_mode,
-        verbose,
-        watch_mode,
+        crate::events::UiReporterOptions {
+            mode: presentation_mode,
+            verbose,
+            watch_mode,
+            watch_target: initial_watch_spec
+                .as_ref()
+                .map(|spec| spec.display_name.clone()),
+            watch_paths: initial_watch_spec
+                .as_ref()
+                .map(|spec| spec.watch_paths.clone()),
+            run_target,
+            debug_paths: cli.debug_path.clone(),
+        },
     ));
     let dispatcher_handle = tokio::spawn(crate::event_stream::dispatch_pipeline_events(
         event_rx,
@@ -321,6 +351,7 @@ async fn main() {
                 mode: pipeline_mode,
                 verbose,
                 debug: debug_enabled,
+                debug_path: cli.debug_path.clone(),
                 forced_execution: ctx.forced_execution,
             });
 
@@ -417,6 +448,7 @@ fn resolve_verbosity_flags(
     let runner_debug_enabled = is_truthy_env(runner_debug);
     let verbose = cli.verbose || runner_debug_enabled;
     let debug_enabled = cli.debug
+        || !cli.debug_path.is_empty()
         || runner_debug_enabled
         || env_log.is_some_and(|raw| raw.trim().eq_ignore_ascii_case("debug"));
     (verbose, debug_enabled)
@@ -541,9 +573,15 @@ async fn run_config_command_pipeline(
     let (ui_sender, ui_receiver) = tokio::sync::mpsc::unbounded_channel();
     let ui_handle = tokio::spawn(crate::events::run_ui_reporter(
         ui_receiver,
-        presentation_mode,
-        verbose,
-        false,
+        crate::events::UiReporterOptions {
+            mode: presentation_mode,
+            verbose,
+            watch_mode: false,
+            watch_target: None,
+            watch_paths: None,
+            run_target: None,
+            debug_paths: cli.debug_path.clone(),
+        },
     ));
     if debug_enabled {
         let _ = ui_sender.send(crate::events::PipelineEvent::Header {

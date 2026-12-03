@@ -113,6 +113,30 @@ fn format_value(value: &DebugValue) -> String {
 }
 
 pub fn format_record(record: &DebugRecord) -> String {
+    if record.code == "E_602"
+        && let Some((_, DebugValue::List(injected_vars))) = record
+            .payload
+            .iter()
+            .find(|(key, _)| *key == "injected_vars")
+    {
+        const DEFAULT_ENV_VARS: [&str; 5] = ["HOME", "PATH", "SHELL", "TERM", "USER"];
+        let extra_vars = injected_vars
+            .iter()
+            .filter(|name| !DEFAULT_ENV_VARS.contains(&name.as_str()))
+            .cloned()
+            .collect::<Vec<_>>();
+        let mut result = format!("[E_602] env_vars={}", injected_vars.len());
+        if extra_vars.is_empty() {
+            result.push_str(" (default)");
+        } else {
+            result.push_str(&format!(
+                " extra_vars={}",
+                serde_json::to_string(&extra_vars).expect("string list serialization")
+            ));
+        }
+        return result;
+    }
+
     let mut result = format!("[{}]", record.code);
     for (key, value) in &record.payload {
         result.push(' ');
@@ -408,6 +432,30 @@ mod tests {
                 .into_iter()
                 .map(|(key, value)| (key.to_string(), value))
                 .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn subprocess_environment_hides_the_repeated_default_safelist() {
+        let defaults = SubprocessEnvironment {
+            injected_vars: vec![
+                "HOME".into(),
+                "PATH".into(),
+                "SHELL".into(),
+                "TERM".into(),
+                "USER".into(),
+            ],
+        }
+        .into_record();
+        assert_eq!(format_record(&defaults), "[E_602] env_vars=5 (default)");
+
+        let configured = SubprocessEnvironment {
+            injected_vars: vec!["HOME".into(), "PATH".into(), "TOKEN".into()],
+        }
+        .into_record();
+        assert_eq!(
+            format_record(&configured),
+            "[E_602] env_vars=3 extra_vars=[\"TOKEN\"]"
         );
     }
 }

@@ -8,6 +8,7 @@ license.workspace = true
 
 [dependencies]
 console.workspace = true
+chrono.workspace = true
 crossterm.workspace = true
 textwrap.workspace = true
 tokio.workspace = true
@@ -16,5 +17,4 @@ async-trait.workspace = true
 evin-diagnostic = { workspace = true }
 evin-locales = { workspace = true }
 evin-io = { workspace = true }
-
-
+strsim.workspace = true

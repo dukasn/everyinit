@@ -30,6 +30,7 @@ const DEFAULT_IGNORES: [&str; 5] = [
 pub struct WatchSpec {
     pub(crate) workspace_root: PathBuf,
     pub(crate) display_name: String,
+    pub(crate) watch_paths: Vec<String>,
     pub(crate) config_paths: BTreeSet<String>,
     pub(crate) debounce: Duration,
     pub(crate) include_set: GlobSet,
@@ -94,6 +95,7 @@ impl WatchSpec {
         Ok(Self {
             workspace_root,
             display_name,
+            watch_paths: paths,
             config_paths,
             debounce,
             include_set,

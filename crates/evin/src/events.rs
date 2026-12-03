@@ -14,12 +14,13 @@
 
 use evin_action_sdk::OutputStream;
 use evin_action_sdk::activity::{ActivityLevel, ActivityRecord, LocalizedText};
-use evin_action_sdk::debug::{self, DebugAggregation, DebugRecord};
+use evin_action_sdk::debug::{self, DebugAggregation, DebugRecord, DebugValue};
 use evin_diagnostic::Diagnostic;
 use evin_pipeline::telemetry::{TraceEvent, TraceFormat, TraceMetadata, TraceScope, TraceSummary};
 use evin_ui::event::UIEvent;
 use evin_ui::mode::Mode;
 use evin_ui::pipeline::{PipelineLogLevel, PipelineUI};
+use globset::GlobSetBuilder;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -54,6 +55,7 @@ pub enum PipelineEvent {
         name: String,
         description: Option<String>,
         command: Option<String>,
+        service: bool,
     },
     TaskStepStarted {
         name: String,
@@ -178,20 +180,73 @@ fn render_activity(record: &ActivityRecord) -> String {
     )
 }
 
+fn phase_scope_name(locale_key: &str) -> String {
+    match locale_key {
+        "ui.phase.resolving_configuration" => "resolve".to_string(),
+        _ => locale_key
+            .strip_prefix("ui.phase.")
+            .unwrap_or(locale_key)
+            .replace('_', "-"),
+    }
+}
+
+pub struct UiReporterOptions {
+    pub mode: Mode,
+    pub verbose: bool,
+    pub watch_mode: bool,
+    pub watch_target: Option<String>,
+    pub watch_paths: Option<Vec<String>>,
+    pub run_target: Option<String>,
+    pub debug_paths: Vec<String>,
+}
+
 pub async fn run_ui_reporter(
     mut rx: mpsc::UnboundedReceiver<PipelineEvent>,
-    mode: Mode,
-    verbose: bool,
-    watch_mode: bool,
+    options: UiReporterOptions,
 ) -> bool {
+    let UiReporterOptions {
+        mode,
+        verbose,
+        watch_mode,
+        watch_target,
+        watch_paths,
+        run_target,
+        debug_paths,
+    } = options;
     let debug_enabled = matches!(mode, Mode::Debug);
     let mut ui = PipelineUI::new(mode, false, debug_enabled, verbose);
+    let mut path_filter_builder = GlobSetBuilder::new();
+    for pattern in &debug_paths {
+        if let Ok(glob) = globset::Glob::new(pattern) {
+            path_filter_builder.add(glob);
+        }
+    }
+    let path_filter = (!debug_paths.is_empty())
+        .then(|| path_filter_builder.build().ok())
+        .flatten();
+    let mut grouped_modules = BTreeMap::<String, usize>::new();
 
-    // Spawn the spinner background task immediately so animation is live from the start
-    ui.handle_event(UIEvent::PipelineStart {
-        message: String::new(),
-    })
-    .await;
+    let run_started = std::time::Instant::now();
+    let mut watch_attempt_started = run_started;
+    let linear_run = run_target.is_some();
+    if let Some(name) = run_target.clone() {
+        ui.handle_event(UIEvent::RunStarted { name }).await;
+    }
+    if let Some(name) = watch_target {
+        ui.handle_event(UIEvent::WatchStarted {
+            name,
+            paths: watch_paths.unwrap_or_default(),
+        })
+        .await;
+    } else if linear_run {
+        // Linear runs use task lifecycle rows instead of the generic spinner.
+    } else {
+        // Spawn the spinner background task immediately so animation is live from the start.
+        ui.handle_event(UIEvent::PipelineStart {
+            message: String::new(),
+        })
+        .await;
+    }
 
     let mut ticker = tokio::time::interval(std::time::Duration::from_millis(50));
     let mut active_task = String::new();
@@ -236,7 +291,11 @@ pub async fn run_ui_reporter(
                                 if locale_key == "ui.phase.executing_tasks" {
                                     continue;
                                 }
-                                let display_name = evin_ui::pipeline::presenter::resolve_phase_display_name(&locale_key);
+                                let display_name = if linear_run {
+                                    phase_scope_name(&locale_key)
+                                } else {
+                                    evin_ui::pipeline::presenter::resolve_phase_display_name(&locale_key)
+                                };
                                 active_task = display_name.clone();
                                 ui.handle_event(UIEvent::ItemStarted {
                                     name: display_name,
@@ -248,7 +307,30 @@ pub async fn run_ui_reporter(
                                 if locale_key == "ui.phase.executing_tasks" {
                                     continue;
                                 }
-                                let display_name = evin_ui::pipeline::presenter::resolve_phase_display_name(&locale_key);
+                                if locale_key == "ui.phase.resolving_configuration"
+                                    && !grouped_modules.is_empty()
+                                {
+                                    let grouped = grouped_modules
+                                        .iter()
+                                        .map(|(root, count)| format!("{root}:{count}"))
+                                        .collect::<Vec<_>>()
+                                        .join(",");
+                                    ui.handle_event(UIEvent::StructuralDebug {
+                                        name: active_task.clone(),
+                                        message: format!(
+                                            "[E_105] grouped_modules={} by_root=[{grouped}] full_detail=--debug-path=**",
+                                            grouped_modules.values().sum::<usize>()
+                                        ),
+                                        snapshot_key: None,
+                                    })
+                                    .await;
+                                    grouped_modules.clear();
+                                }
+                                let display_name = if linear_run {
+                                    phase_scope_name(&locale_key)
+                                } else {
+                                    evin_ui::pipeline::presenter::resolve_phase_display_name(&locale_key)
+                                };
                                 ui.handle_event(UIEvent::ItemFinished {
                                     name: display_name,
                                     failed: false,
@@ -271,7 +353,11 @@ pub async fn run_ui_reporter(
                                     ui.handle_event(UIEvent::PipelineState { success: false }).await;
                                     continue;
                                 }
-                                let display_name = evin_ui::pipeline::presenter::resolve_phase_display_name(&locale_key);
+                                let display_name = if linear_run {
+                                    phase_scope_name(&locale_key)
+                                } else {
+                                    evin_ui::pipeline::presenter::resolve_phase_display_name(&locale_key)
+                                };
                                 for diagnostic in diagnostics {
                                     let rendered = evin_locales::render_issue(&diagnostic.code);
                                     ui.handle_event(UIEvent::PhaseDiagnostic {
@@ -296,6 +382,22 @@ pub async fn run_ui_reporter(
                                 if !debug_enabled {
                                     continue;
                                 }
+                                if record.code == "E_105"
+                                    && let Some(filter) = &path_filter
+                                    && let Some((_, DebugValue::String(target))) = record
+                                        .payload
+                                        .iter()
+                                        .find(|(key, _)| *key == "target")
+                                    && !filter.is_match(target)
+                                {
+                                    let root = target
+                                        .split('/')
+                                        .take(2)
+                                        .collect::<Vec<_>>()
+                                        .join("/");
+                                    *grouped_modules.entry(root).or_default() += 1;
+                                    continue;
+                                }
                                 let msg = debug::format_record(&record);
                                 let target_task = task.unwrap_or_else(|| active_task.clone());
                                 let snapshot_key = match record.aggregation {
@@ -308,13 +410,18 @@ pub async fn run_ui_reporter(
                                     snapshot_key,
                                 }).await;
                             }
-                            PipelineEvent::TaskOutputStarted { name, description, command } => {
+                            PipelineEvent::TaskOutputStarted { name, description, command, service } => {
                                 active_task = name.clone();
                                 ui.handle_event(UIEvent::ItemStarted {
                                     name,
                                     description,
                                     command,
                                 }).await;
+                                if service {
+                                    ui.handle_event(UIEvent::ServiceTaskStarted {
+                                        name: active_task.clone(),
+                                    }).await;
+                                }
                             }
                             PipelineEvent::TaskStepStarted { name, step_number, step_count, footer } => {
                                 ui.handle_event(UIEvent::TaskStepStarted {
@@ -386,23 +493,46 @@ pub async fn run_ui_reporter(
                                     mode, is_hook, &targets, elapsed, peak_memory_kb_opt
                                 );
 
-                                ui.handle_event(UIEvent::Summary {
-                                    title,
-                                    items,
-                                }).await;
+                                if !linear_run {
+                                    ui.handle_event(UIEvent::Summary { title, items }).await;
+                                }
 
                                 if outcome == PipelineSummaryOutcome::Success {
+                                    if watch_mode {
+                                        ui.handle_event(UIEvent::WatchAttemptFinished {
+                                            succeeded: true,
+                                            duration: total_duration,
+                                        }).await;
+                                    }
                                     let completion = match mode {
                                         Mode::DryRun => evin_locales::t!("dry-run-completed-successfully"),
                                         Mode::Normal | Mode::Debug => evin_locales::t!("execution-finished"),
                                     };
 
-                                    let msg = mode.accent_style().apply_to(completion).to_string();
-                                    ui.handle_event(UIEvent::Outro { message: msg }).await;
+                                    if !linear_run {
+                                        let msg = mode.accent_style().apply_to(completion).to_string();
+                                        ui.handle_event(UIEvent::Outro { message: msg }).await;
+                                    }
                                     ui.handle_event(UIEvent::PipelineState { success: true }).await;
+
+                                    if linear_run && !watch_mode {
+                                        ui.handle_event(UIEvent::RunFinished {
+                                            succeeded: true,
+                                            stopped: false,
+                                            duration: total_duration,
+                                            detail: String::new(),
+                                        }).await;
+                                    }
 
                                     shutting_down = !watch_mode;
                                     exit_code = true;
+                                    if watch_mode {
+                                        ui.handle_event(UIEvent::WatchIdle {
+                                            message: evin_locales::t!("watching-for-changes"),
+                                            waiting_for_fix: false,
+                                        }).await;
+                                        ui.tick(true).await;
+                                    }
                                 }
                             }
                             PipelineEvent::SyncSummary { details } => {
@@ -436,6 +566,23 @@ pub async fn run_ui_reporter(
                                     evin_locales::t!("pipeline-rejected")
                                 };
                                 ui.finalize_cancelled(message).await;
+                                if watch_mode {
+                                    ui.handle_event(UIEvent::WatchAttemptFinished {
+                                        succeeded: false,
+                                        duration: watch_attempt_started.elapsed(),
+                                    }).await;
+                                    ui.handle_event(UIEvent::WatchStopped {
+                                        succeeded: !phase_failed,
+                                        reason: "sigint".to_string(),
+                                    }).await;
+                                }
+                                ui.handle_event(UIEvent::RunFinished {
+                                    succeeded: false,
+                                    stopped: !phase_failed,
+                                    duration: run_started.elapsed(),
+                                    detail: if phase_failed { "reason=failed" } else { "reason=sigint" }.to_string(),
+                                }).await;
+                                ui.tick(true).await;
                                 shutting_down = true;
                                 exit_code = false;
                             }
@@ -444,13 +591,18 @@ pub async fn run_ui_reporter(
                             }
                             PipelineEvent::WatchSessionFailed => {
                                 phase_failed = false;
-                                ui.handle_event(UIEvent::Error {
-                                    message: evin_locales::t!("watch-session-failed"),
-                                }).await;
                                 ui.handle_event(UIEvent::PipelineState { success: false }).await;
-                                ui.handle_event(UIEvent::WatchIdle {
-                                    message: evin_locales::t!("watching-for-changes"),
-                                }).await;
+                                if watch_mode {
+                                    ui.handle_event(UIEvent::WatchAttemptFinished {
+                                        succeeded: false,
+                                        duration: watch_attempt_started.elapsed(),
+                                    }).await;
+                                    ui.handle_event(UIEvent::WatchIdle {
+                                        message: evin_locales::t!("watching-for-changes"),
+                                        waiting_for_fix: true,
+                                    }).await;
+                                    ui.tick(true).await;
+                                }
                             }
                             PipelineEvent::WatchEvent { line } => {
                                 ui.handle_event(UIEvent::WatchEvent { line }).await;
@@ -462,9 +614,28 @@ pub async fn run_ui_reporter(
                                 ui.tick(true).await;
                                 ui.reset_session().await;
                                 ui.handle_event(UIEvent::Restarting { display_name, duration }).await;
+                                watch_attempt_started = std::time::Instant::now();
+                                ui.tick(true).await;
                             }
                             PipelineEvent::SupervisorTerminated { forced: _ } => {
                                 ui.finalize_cancelled(evin_locales::t!("pipeline-rejected")).await;
+                                if watch_mode {
+                                    ui.handle_event(UIEvent::WatchAttemptFinished {
+                                        succeeded: false,
+                                        duration: watch_attempt_started.elapsed(),
+                                    }).await;
+                                    ui.handle_event(UIEvent::WatchStopped {
+                                        succeeded: false,
+                                        reason: "supervisor_terminated".to_string(),
+                                    }).await;
+                                }
+                                ui.handle_event(UIEvent::RunFinished {
+                                    succeeded: false,
+                                    stopped: false,
+                                    duration: run_started.elapsed(),
+                                    detail: "reason=supervisor_terminated".to_string(),
+                                }).await;
+                                ui.tick(true).await;
                                 shutting_down = true;
                                 exit_code = false;
                             }
@@ -1016,6 +1187,18 @@ fn write_telemetry_report(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn run_phase_scopes_use_short_canonical_names() {
+        assert_eq!(
+            phase_scope_name("ui.phase.resolving_configuration"),
+            "resolve"
+        );
+        assert_eq!(
+            phase_scope_name("ui.phase.checking_workspace"),
+            "checking-workspace"
+        );
+    }
 
     #[test]
     fn scoped_trace_generation_and_correlation() {

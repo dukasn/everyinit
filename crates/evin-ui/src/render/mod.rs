@@ -59,6 +59,12 @@ pub const SPINNER_FRAMES: &[&str] = &["◇", "◆", "◇", "◆"];
 pub const SPINNER_INTERVAL_MS: u64 = 80;
 
 pub const COLOR_DIM: u8 = 244;
+pub const COLOR_RAIL: u8 = 241;
+pub const COLOR_SUCCESS: u8 = 78;
+pub const COLOR_ERROR: u8 = 210;
+pub const COLOR_WARNING: u8 = 222;
+pub const COLOR_INFO: u8 = 111;
+pub const COLOR_WATCH: u8 = 176;
 
 pub const UI_TICK_INTERVAL_MS: u64 = 50;
 pub const UI_OUTPUT_MIN_DELAY_MS: u64 = 200;
@@ -72,6 +78,14 @@ pub mod spinner;
 pub(crate) use layout::Layout;
 pub(crate) use logger::Logger;
 pub(crate) use spinner::Spinner;
+
+pub(crate) fn command_detail(command: &str) -> String {
+    if let Some(script) = command.strip_prefix("(cmd) ") {
+        format!("$ {script}")
+    } else {
+        format!("uses={command}")
+    }
+}
 
 pub(crate) fn fenced_lines(
     layout: Layout,
@@ -236,25 +250,25 @@ impl Mode {
 
     pub fn accent_style(self) -> Style {
         match self {
-            Self::Normal => Style::new().green(),
-            Self::DryRun => Style::new().color256(75),
-            Self::Debug => Style::new().color256(170),
+            Self::Normal => Style::new().color256(COLOR_SUCCESS),
+            Self::DryRun => Style::new().color256(COLOR_INFO),
+            Self::Debug => Style::new().color256(COLOR_WATCH),
         }
     }
 
     fn background_color(self) -> u8 {
         match self {
-            Self::Normal => 120,
-            Self::DryRun => 75,
-            Self::Debug => 170,
+            Self::Normal => COLOR_SUCCESS,
+            Self::DryRun => COLOR_INFO,
+            Self::Debug => COLOR_WATCH,
         }
     }
 
     pub fn spinner_style(self) -> &'static str {
         match self {
-            Self::Normal => "green",
-            Self::DryRun => "75",
-            Self::Debug => "170",
+            Self::Normal => "78",
+            Self::DryRun => "111",
+            Self::Debug => "176",
         }
     }
 }
@@ -267,24 +281,26 @@ pub struct Theme {
     pub info_color: Style,
     pub success_color: Style,
     pub remark_color: Style,
+    pub watch_color: Style,
 }
 
 impl Default for Theme {
     fn default() -> Self {
         Self {
-            frame_color: Style::new().color256(COLOR_DIM),
-            error_color: Style::new().red(),
-            warn_color: Style::new().yellow(),
-            info_color: Style::new().blue(),
-            success_color: Style::new().green(),
+            frame_color: Style::new().color256(COLOR_RAIL),
+            error_color: Style::new().color256(COLOR_ERROR),
+            warn_color: Style::new().color256(COLOR_WARNING),
+            info_color: Style::new().color256(COLOR_INFO),
+            success_color: Style::new().color256(COLOR_SUCCESS),
             remark_color: Style::new().color256(COLOR_DIM),
+            watch_color: Style::new().color256(COLOR_WATCH),
         }
     }
 }
 
 impl Theme {
     fn frame_style() -> Style {
-        Style::new().color256(COLOR_DIM)
+        Style::new().color256(COLOR_RAIL)
     }
 
     pub fn frame(symbol: &str) -> String {
@@ -297,15 +313,18 @@ impl Theme {
     }
 
     pub fn remark_symbol() -> String {
-        Self::frame_style().apply_to(SYMBOL_REMARK).to_string()
+        Style::new()
+            .color256(COLOR_DIM)
+            .apply_to(SYMBOL_REMARK)
+            .to_string()
     }
 
     pub fn severity_style(severity: Severity, text: &str) -> StyledObject<String> {
         let s = console::style(text.to_string());
         match severity {
-            Severity::Error => s.red(),
-            Severity::Warning => s.yellow(),
-            Severity::Info => s.blue(),
+            Severity::Error => s.color256(COLOR_ERROR),
+            Severity::Warning => s.color256(COLOR_WARNING),
+            Severity::Info => s.color256(COLOR_INFO),
         }
     }
 
@@ -320,6 +339,11 @@ impl Theme {
 
 // --- Formatting Utils ---
 pub fn format_duration(secs: f64) -> String {
+    if secs >= 60.0 {
+        let total_seconds = secs.floor() as u64;
+        return format!("{}m{:02}s", total_seconds / 60, total_seconds % 60);
+    }
+
     human_format::Formatter::new()
         .with_scales(human_format::Scales::Time())
         .with_decimals(1)
@@ -338,11 +362,16 @@ pub fn format_success_result(name: &str, symbol: &str, duration: &str) -> String
 }
 
 pub fn highlight(value: impl ToString) -> String {
-    console::style(value.to_string()).cyan().to_string()
+    console::style(value.to_string())
+        .color256(COLOR_INFO)
+        .to_string()
 }
 
 pub fn suggestion(value: impl ToString) -> String {
-    console::style(value.to_string()).cyan().bold().to_string()
+    console::style(value.to_string())
+        .color256(COLOR_INFO)
+        .bold()
+        .to_string()
 }
 
 pub fn wrap_text(text: &str) -> String {
@@ -428,4 +457,17 @@ pub fn format_module_paths(modules: &[String]) -> String {
     }
     formatted.sort();
     formatted.join(", ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::format_duration;
+
+    #[test]
+    fn durations_over_a_minute_use_compact_minute_and_second_format() {
+        assert_eq!(format_duration(59.9), "59.9s");
+        assert_eq!(format_duration(60.0), "1m00s");
+        assert_eq!(format_duration(64.9), "1m04s");
+        assert_eq!(format_duration(125.0), "2m05s");
+    }
 }

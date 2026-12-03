@@ -32,6 +32,7 @@ pub struct RunSession {
     pub mode: evin_action_sdk::PipelineMode,
     pub verbose: bool,
     pub debug: bool,
+    pub debug_path: Vec<String>,
     pub forced_execution: Option<evin_config::workspace::ExecutionMode>,
 }
 

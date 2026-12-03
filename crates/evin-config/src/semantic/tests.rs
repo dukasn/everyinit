@@ -919,6 +919,7 @@ fn configuration_keys_share_canonical_completion_and_hover_targets() {
         "task.on",
         "task.on.hooks",
         "task.parallel",
+        "task.service",
         "task.presets",
         "task.pure",
         "task.run",

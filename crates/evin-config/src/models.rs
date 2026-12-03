@@ -117,6 +117,8 @@ pub struct TaskObject {
     pub cwd: Option<String>,
     pub pure: Option<bool>,
     pub parallel: Option<bool>,
+    /// Mark a foreground task that is expected to remain active as a service.
+    pub service: Option<bool>,
     pub watch: Option<WatchConfig>,
     pub run: Option<String>,
     pub steps: Option<Vec<StepObject>>,
@@ -276,6 +278,13 @@ pub const TASK_EDITOR_SCHEMA: EditorSchema = EditorSchema::Object(&[
     )
     .catalog("task.parallel")
     .snippet("parallel: ${1:false}"),
+    EditorField::new(
+        "service",
+        EditorSchema::Boolean,
+        "flow-schema-task-is-a-long-running-foreground-service",
+    )
+    .catalog("task.service")
+    .snippet("service: ${1:true}"),
     EditorField::new(
         "watch",
         EDITOR_WATCH,

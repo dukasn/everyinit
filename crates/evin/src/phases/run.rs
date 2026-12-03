@@ -346,11 +346,13 @@ impl Phase for ExecuteTasksPhase {
                         task_name,
                         description,
                         command,
+                        service,
                     } => {
                         emitter_clone.emit(PipelineEvent::TaskOutputStarted {
                             name: task_name,
                             description,
                             command,
+                            service,
                         });
                     }
                     evin_action_sdk::LogMessage::TaskStepStarted {

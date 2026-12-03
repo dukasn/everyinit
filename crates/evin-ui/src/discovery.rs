@@ -5,8 +5,9 @@
 // the Free Software Foundation, version 3.
 
 use crate::render::{
-    Layout, Mode, SYMBOL_DISCOVERY_TARGET, SYMBOL_ERROR, SYMBOL_FRAME_BAR, SYMBOL_INTRO,
-    SYMBOL_OUTRO, SYMBOL_SEQUENTIAL, SYMBOL_STEP, SYMBOL_SUCCESS, SYMBOL_WARN, Theme,
+    COLOR_DIM, COLOR_ERROR, COLOR_INFO, COLOR_SUCCESS, Layout, Mode, SYMBOL_DISCOVERY_TARGET,
+    SYMBOL_ERROR, SYMBOL_FRAME_BAR, SYMBOL_INTRO, SYMBOL_OUTRO, SYMBOL_SEQUENTIAL, SYMBOL_STEP,
+    SYMBOL_SUCCESS, SYMBOL_WARN, Theme,
 };
 use console::{Style, style};
 use evin_diagnostic::{Diagnostic, Severity};
@@ -160,7 +161,9 @@ pub fn with_resolution_phase(rendered: String, duration: std::time::Duration) ->
 
     let phase = format!(
         "{}  {}\n{}\n",
-        Style::new().green().apply_to(SYMBOL_SUCCESS),
+        Style::new()
+            .color256(COLOR_SUCCESS)
+            .apply_to(SYMBOL_SUCCESS),
         crate::render::format_success_result(
             &evin_locales::t!("phase-resolving-configuration"),
             SYMBOL_SEQUENTIAL,
@@ -339,7 +342,7 @@ pub fn render_check(
             "{}  {}",
             Theme::frame(SYMBOL_OUTRO),
             Style::new()
-                .red()
+                .color256(COLOR_ERROR)
                 .apply_to(evin_locales::t!("check-finished-failure"))
         ));
     }
@@ -365,7 +368,7 @@ pub fn render_check_selection_failure(view: &CheckSelectionFailureView, width: u
         "{}  {}",
         Theme::frame(SYMBOL_OUTRO),
         Style::new()
-            .red()
+            .color256(COLOR_ERROR)
             .apply_to(evin_locales::t!("check-finished-failure"))
     ));
     lines.push(String::new());
@@ -388,7 +391,10 @@ pub fn render_catalog(view: &CatalogView, width: usize) -> String {
     bar(&mut lines);
 
     for group in &view.groups {
-        let source = Style::new().cyan().underlined().apply_to(&group.source);
+        let source = Style::new()
+            .color256(COLOR_INFO)
+            .underlined()
+            .apply_to(&group.source);
         success_section(
             &mut lines,
             &format!(
@@ -477,7 +483,9 @@ pub fn render_explanation(view: &ExplanationView, width: usize) -> String {
         );
     } else {
         for (index, entry) in view.execution.iter().enumerate() {
-            let number = style(format!("{:02}", index + 1)).green().to_string();
+            let number = style(format!("{:02}", index + 1))
+                .color256(COLOR_SUCCESS)
+                .to_string();
             let text = format!("{number}  {}  {}", entry.name, dim(&entry.description));
             framed_text(&mut lines, &layout, &text, 0, None);
         }
@@ -509,7 +517,10 @@ pub fn render_failed_explanation(view: &FailedExplanationView, width: usize) -> 
         let wrapped = layout.wrap_with_margin(&hint, 3);
         for (index, line) in wrapped.iter().enumerate() {
             if index == 0 {
-                lines.push(format!("{}   {line}", Style::new().blue().apply_to("•")));
+                lines.push(format!(
+                    "{}   {line}",
+                    Style::new().color256(COLOR_INFO).apply_to("•")
+                ));
             } else {
                 lines.push(format!("{}   {line}", Theme::frame(SYMBOL_FRAME_BAR)));
             }
@@ -520,7 +531,7 @@ pub fn render_failed_explanation(view: &FailedExplanationView, width: usize) -> 
         "{}  {}",
         Theme::frame(SYMBOL_OUTRO),
         Style::new()
-            .red()
+            .color256(COLOR_ERROR)
             .apply_to(evin_locales::t!("discovery-failed"))
     ));
     lines.push(String::new());
@@ -553,7 +564,9 @@ fn error_title(lines: &mut Vec<String>, layout: &Layout, title: &str) {
         if index == 0 {
             lines.push(format!(
                 "{}   {}",
-                Style::new().red().apply_to(crate::render::SYMBOL_ERROR),
+                Style::new()
+                    .color256(COLOR_ERROR)
+                    .apply_to(crate::render::SYMBOL_ERROR),
                 Style::new().bold().apply_to(line)
             ));
         } else {
@@ -590,7 +603,10 @@ fn suggestion_lines(lines: &mut Vec<String>, layout: &Layout, hint: &str) {
     let wrapped = layout.wrap_with_margin(&hint, 3);
     for (index, line) in wrapped.iter().enumerate() {
         if index == 0 {
-            lines.push(format!("{}   {line}", Style::new().blue().apply_to("•")));
+            lines.push(format!(
+                "{}   {line}",
+                Style::new().color256(COLOR_INFO).apply_to("•")
+            ));
         } else {
             lines.push(format!("{}   {line}", Theme::frame(SYMBOL_FRAME_BAR)));
         }
@@ -657,7 +673,7 @@ fn status_title(lines: &mut Vec<String>, layout: &Layout, symbol: &str, title: &
         if index == 0 {
             lines.push(format!(
                 "{}   {}",
-                Style::new().green().apply_to(symbol),
+                Style::new().color256(COLOR_SUCCESS).apply_to(symbol),
                 Style::new().bold().apply_to(line)
             ));
         } else {
@@ -670,7 +686,7 @@ fn status_title(lines: &mut Vec<String>, layout: &Layout, symbol: &str, title: &
 fn section(lines: &mut Vec<String>, title: &str) {
     lines.push(format!(
         "{}  {}",
-        Style::new().green().apply_to(SYMBOL_STEP),
+        Style::new().color256(COLOR_SUCCESS).apply_to(SYMBOL_STEP),
         Style::new().bold().apply_to(title)
     ));
     bar(lines);
@@ -679,7 +695,9 @@ fn section(lines: &mut Vec<String>, title: &str) {
 fn success_section(lines: &mut Vec<String>, title: &str) {
     lines.push(format!(
         "{}  {}",
-        Style::new().green().apply_to(SYMBOL_SUCCESS),
+        Style::new()
+            .color256(COLOR_SUCCESS)
+            .apply_to(SYMBOL_SUCCESS),
         Style::new().bold().apply_to(title)
     ));
     bar(lines);
@@ -699,7 +717,9 @@ fn check_manifest_section(lines: &mut Vec<String>, layout: &Layout, title: &str)
         if index == 0 {
             lines.push(format!(
                 "{}  {}",
-                Style::new().green().apply_to(SYMBOL_SUCCESS),
+                Style::new()
+                    .color256(COLOR_SUCCESS)
+                    .apply_to(SYMBOL_SUCCESS),
                 Style::new().bold().apply_to(line)
             ));
         } else {
@@ -713,7 +733,7 @@ fn execution_section(lines: &mut Vec<String>, title: &str) {
     lines.push(format!(
         "{}  {}",
         Style::new()
-            .color256(244)
+            .color256(COLOR_DIM)
             .apply_to(crate::render::SYMBOL_DEBUG),
         Style::new().bold().apply_to(title)
     ));
@@ -767,7 +787,7 @@ fn summary_detail(label: &str, items: &[CountedTarget]) -> String {
         .map(|item| {
             format!(
                 "{}{}",
-                Style::new().cyan().apply_to(&item.name),
+                Style::new().color256(COLOR_INFO).apply_to(&item.name),
                 dim(&format!("({})", item.task_count))
             )
         })
@@ -895,12 +915,12 @@ fn outro(lines: &mut Vec<String>, message: &str) {
     lines.push(format!(
         "{}  {}",
         Theme::frame(SYMBOL_OUTRO),
-        Style::new().green().apply_to(message)
+        Style::new().color256(COLOR_SUCCESS).apply_to(message)
     ));
 }
 
 fn dim(value: &str) -> String {
-    Style::new().color256(244).apply_to(value).to_string()
+    Style::new().color256(COLOR_DIM).apply_to(value).to_string()
 }
 
 #[cfg(test)]

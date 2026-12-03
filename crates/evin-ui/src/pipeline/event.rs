@@ -42,6 +42,15 @@ pub enum UIEvent {
     PipelineStart {
         message: String,
     },
+    RunStarted {
+        name: String,
+    },
+    RunFinished {
+        succeeded: bool,
+        stopped: bool,
+        duration: Duration,
+        detail: String,
+    },
     Intro {
         title: String,
     },
@@ -73,11 +82,27 @@ pub enum UIEvent {
     },
     WatchIdle {
         message: String,
+        waiting_for_fix: bool,
+    },
+    WatchStarted {
+        name: String,
+        paths: Vec<String>,
+    },
+    WatchAttemptFinished {
+        succeeded: bool,
+        duration: Duration,
+    },
+    WatchStopped {
+        succeeded: bool,
+        reason: String,
     },
     ItemStarted {
         name: String,
         description: Option<String>,
         command: Option<String>,
+    },
+    ServiceTaskStarted {
+        name: String,
     },
     TaskStepStarted {
         name: String,
@@ -91,6 +116,9 @@ pub enum UIEvent {
         unverified: bool,
         cancelled: bool,
         duration: Duration,
+    },
+    TaskLive {
+        name: String,
     },
     Log {
         name: String,
