@@ -1,55 +1,55 @@
 {
   "version": 1,
   "release": {
-    "version": "0.3.5",
-    "tag": "v0.3.5"
+    "version": "0.3.6",
+    "tag": "v0.3.6"
   },
   "packages": {
     "esh": {
-      "fingerprint": "sha256:41c33b5ad44b96cb2376180432a848026e116ef87be62eed50aa467d16245507",
+      "fingerprint": "sha256:16217ee1b39c91fbe3eb144562ae151cdd2da973dd7366d8a9797466b7eeabbc",
       "targets": {
         "apk": {
-          "version": "0.3.5",
+          "version": "0.3.6",
           "revision": 1
         },
         "arch": {
-          "version": "0.3.5",
+          "version": "0.3.6",
           "revision": 1
         },
         "deb": {
-          "version": "0.3.5",
+          "version": "0.3.6",
           "revision": 1
         },
         "rpm": {
-          "version": "0.3.5",
+          "version": "0.3.6",
           "revision": 1
         }
       }
     },
     "evin": {
-      "fingerprint": "sha256:41c33b5ad44b96cb2376180432a848026e116ef87be62eed50aa467d16245507",
+      "fingerprint": "sha256:16217ee1b39c91fbe3eb144562ae151cdd2da973dd7366d8a9797466b7eeabbc",
       "targets": {
         "apk": {
-          "version": "0.3.5",
+          "version": "0.3.6",
           "revision": 1
         },
         "arch": {
-          "version": "0.3.5",
+          "version": "0.3.6",
           "revision": 1
         },
         "deb": {
-          "version": "0.3.5",
+          "version": "0.3.6",
           "revision": 1
         },
         "rpm": {
-          "version": "0.3.5",
+          "version": "0.3.6",
           "revision": 1
         }
       }
     },
     "vscode": {
-      "fingerprint": "sha256:4f81c74598a41d8955c8eb39d5aef08f660ca0c7a35e093a036747c2403fc0e3",
-      "version": "0.3.5",
+      "fingerprint": "sha256:1ee214922ba5c726bbfcdda9598e531051ba2528971a68e9458dff15fd5419d5",
+      "version": "0.3.6",
       "revision": 1
     }
   }
