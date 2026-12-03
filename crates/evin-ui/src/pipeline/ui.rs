@@ -587,6 +587,7 @@ mod tests {
             &mut ui,
             UIEvent::WatchAttemptFinished {
                 succeeded: true,
+                stopped: false,
                 duration: std::time::Duration::from_secs(2),
             },
         )
@@ -819,8 +820,8 @@ mod tests {
         let index = |needle: &str| lines.iter().position(|line| line.contains(needle)).unwrap();
         assert!(index("> [task:build]") < index("[E_202]"));
         assert!(index("[E_202]") < index("[E_603]"));
-        assert!(index("[E_603]") < index("\\ [task:build]"));
-        assert!(index("Finished dev profile") < index("\\ [task:build]"));
+        assert!(index("[E_603]") < index("+ [task:build]"));
+        assert!(index("Finished dev profile") < index("+ [task:build]"));
         assert!(
             lines
                 .iter()

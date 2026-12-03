@@ -90,6 +90,7 @@ pub enum UIEvent {
     },
     WatchAttemptFinished {
         succeeded: bool,
+        stopped: bool,
         duration: Duration,
     },
     WatchStopped {

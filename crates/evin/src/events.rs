@@ -501,6 +501,7 @@ pub async fn run_ui_reporter(
                                     if watch_mode {
                                         ui.handle_event(UIEvent::WatchAttemptFinished {
                                             succeeded: true,
+                                            stopped: false,
                                             duration: total_duration,
                                         }).await;
                                     }
@@ -560,6 +561,11 @@ pub async fn run_ui_reporter(
                                 exit_code = true;
                             }
                             PipelineEvent::PipelineCancelled => {
+                                if !phase_failed {
+                                    ui.handle_event(UIEvent::WatchEvent {
+                                        line: "^C interrupt received · shutting down server".to_string(),
+                                    }).await;
+                                }
                                 let message = if phase_failed {
                                     evin_locales::t!("pipeline-failed")
                                 } else {
@@ -569,6 +575,7 @@ pub async fn run_ui_reporter(
                                 if watch_mode {
                                     ui.handle_event(UIEvent::WatchAttemptFinished {
                                         succeeded: false,
+                                        stopped: !phase_failed,
                                         duration: watch_attempt_started.elapsed(),
                                     }).await;
                                     ui.handle_event(UIEvent::WatchStopped {
@@ -595,6 +602,7 @@ pub async fn run_ui_reporter(
                                 if watch_mode {
                                     ui.handle_event(UIEvent::WatchAttemptFinished {
                                         succeeded: false,
+                                        stopped: false,
                                         duration: watch_attempt_started.elapsed(),
                                     }).await;
                                     ui.handle_event(UIEvent::WatchIdle {
@@ -618,22 +626,26 @@ pub async fn run_ui_reporter(
                                 ui.tick(true).await;
                             }
                             PipelineEvent::SupervisorTerminated { forced: _ } => {
+                                ui.handle_event(UIEvent::WatchEvent {
+                                    line: "^C interrupt received · shutting down server".to_string(),
+                                }).await;
                                 ui.finalize_cancelled(evin_locales::t!("pipeline-rejected")).await;
                                 if watch_mode {
                                     ui.handle_event(UIEvent::WatchAttemptFinished {
                                         succeeded: false,
+                                        stopped: true,
                                         duration: watch_attempt_started.elapsed(),
                                     }).await;
                                     ui.handle_event(UIEvent::WatchStopped {
                                         succeeded: false,
-                                        reason: "supervisor_terminated".to_string(),
+                                        reason: "sigint".to_string(),
                                     }).await;
                                 }
                                 ui.handle_event(UIEvent::RunFinished {
                                     succeeded: false,
-                                    stopped: false,
+                                    stopped: true,
                                     duration: run_started.elapsed(),
-                                    detail: "reason=supervisor_terminated".to_string(),
+                                    detail: "reason=sigint".to_string(),
                                 }).await;
                                 ui.tick(true).await;
                                 shutting_down = true;

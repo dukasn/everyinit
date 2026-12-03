@@ -859,6 +859,7 @@ impl PipelineState {
             }
             UIEvent::WatchAttemptFinished {
                 succeeded,
+                stopped,
                 duration,
             } => {
                 if self.watch_attempt_open {
@@ -866,7 +867,14 @@ impl PipelineState {
                         kind: "attempt".to_string(),
                         name: format!("{:02}", self.watch_attempt),
                         marker: '\\',
-                        status: if succeeded { "ok" } else { "failed" }.to_string(),
+                        status: if stopped {
+                            "stopped"
+                        } else if succeeded {
+                            "ok"
+                        } else {
+                            "failed"
+                        }
+                        .to_string(),
                         detail: format!("elapsed={}", format_duration(duration.as_secs_f64())),
                     });
                     self.watch_attempt_open = false;
@@ -878,7 +886,12 @@ impl PipelineState {
                         kind: "watch".to_string(),
                         name: name.clone(),
                         marker: '\\',
-                        status: if succeeded { "stopped" } else { "failed" }.to_string(),
+                        status: if succeeded || reason == "sigint" {
+                            "stopped"
+                        } else {
+                            "failed"
+                        }
+                        .to_string(),
                         detail: format!("reason={reason}"),
                     });
                 }
@@ -904,6 +917,8 @@ impl PipelineState {
                         status: "change".to_string(),
                         detail,
                     });
+                } else if line.starts_with("^C ") {
+                    self.enqueue(PendingLog::TaskOutput(line));
                 } else if let Some(name) = self.daemons.iter().next()
                     && let Some(task) = self.tracker.get_mut(name)
                 {
@@ -1218,7 +1233,7 @@ impl PipelineState {
                     let result = PendingLog::TaskResult {
                         kind: "task".to_string(),
                         name: name.clone(),
-                        marker: if expanded { '\\' } else { '+' },
+                        marker: '+',
                         status: "ok".to_string(),
                         detail: task_result_detail(duration, was_parallel, warning_count),
                     };

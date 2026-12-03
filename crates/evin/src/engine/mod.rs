@@ -158,6 +158,15 @@ impl PipelineEngine {
             ));
 
             if let Err(diag) = result {
+                if ctx.cancel_token.is_cancelled() {
+                    if ctx.watch_session {
+                        self.emitter.emit(PipelineEvent::PipelineSessionInterrupted);
+                    } else {
+                        self.emitter.emit(PipelineEvent::PipelineCancelled);
+                    }
+                    return PipelineCompletion::Cancelled;
+                }
+
                 let diagnostics = if ctx.phase_failure_diagnostics.is_empty() {
                     vec![diag]
                 } else {
