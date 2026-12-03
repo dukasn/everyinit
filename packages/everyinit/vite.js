@@ -236,7 +236,9 @@ export default function evinDocs(options = {}) {
             committedRouteSignature !== null && routeSignature !== committedRouteSignature;
           committedRouteSignature = routeSignature;
           if (routesChanged && server) {
-            server.config.logger.info("[everyinit/vite] route set changed; restarting Astro dev server");
+            server.config.logger.info(
+              "[everyinit/vite] route set changed; restarting Astro dev server",
+            );
             await server.restart();
           } else {
             refreshVirtualModules();
