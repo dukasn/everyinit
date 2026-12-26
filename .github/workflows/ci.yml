@@ -46,7 +46,7 @@ jobs:
           workspaces: . -> target/${{ env.RELEASE_TARGET }}
           cache-bin: false
       - name: Bootstrap locked workspace dependencies
-        run: cargo evin-dev run bootstrap
+        run: cargo evin-dev run dev:bootstrap
       - name: Install the release Rust target
         run: rustup target add x86_64-unknown-linux-musl
       - name: Install Chromium system dependencies
@@ -64,7 +64,7 @@ jobs:
           version=$(cargo run --locked -p esh -- scripts/release/check/workspace-version.esh)
           echo "RELEASE_VERSION=$version" >> "$GITHUB_ENV"
       - name: Verify feature-rich RPM interoperability
-        run: cargo evin-dev run rpm-interoperability
+        run: cargo evin-dev run probe:rpm-interop
       - name: Rehearse changelog and every package format without publishing
         run: cargo evin-dev run --verbose release:rehearse
       - name: Build and verify all release packages and signatures
@@ -80,7 +80,7 @@ jobs:
           if-no-files-found: error
       - name: Run process-supervision soak suite
         if: github.event_name == 'workflow_dispatch' && inputs.run_soak
-        run: cargo evin-dev run soak
+        run: cargo evin-dev run dev:soak
 
   # Keep the previous status-check names stable for existing branch rulesets.
   workspace-tests:
@@ -140,7 +140,7 @@ jobs:
           MISE_IDIOMATIC_VERSION_FILE_ENABLE_TOOLS: rust
       - uses: Swatinem/rust-cache@v2
       - name: Run canonical process-supervision soak suite
-        run: cargo evin-dev run soak
+        run: cargo evin-dev run dev:soak
 
   ci-gate:
     name: CI gate

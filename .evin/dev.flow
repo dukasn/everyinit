@@ -1,0 +1,28 @@
+#!evin/v1
+namespace:
+  name: dev
+  description: "Contributor setup, diagnostics, and stress tests"
+
+tasks:
+  doctor:
+    stage: Check
+    description: "Report contributor prerequisite availability"
+    steps:
+      - run: cargo run --locked -p esh -- scripts/maintenance/doctor.esh
+
+  bootstrap:
+    stage: Build
+    description: "Install locked repository dependencies and synchronize hooks"
+    steps:
+      - run: cargo fetch --locked
+      - run: npm ci
+      - run: npm --prefix editors/vscode ci
+      - run: npx playwright install chromium
+      - run: cargo evin-dev sync
+
+  soak:
+    stage: Test
+    description: "Run the ignored process-supervision soak suite"
+    presets: [rust]
+    steps:
+      - run: cargo test -p evin-process --test soak --locked -- --ignored --test-threads=1

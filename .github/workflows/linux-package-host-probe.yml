@@ -83,7 +83,7 @@ jobs:
         run: |
           RELEASE_VERSION="$(python -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"
           export RELEASE_VERSION
-          cargo evin-dev run package-host-probe
+          cargo evin-dev run probe:host-packages
       - name: Run RPM writer tests on Windows
         id: rpm_tests
         if: always()
@@ -135,7 +135,7 @@ jobs:
         run: |
           RELEASE_VERSION="$(python -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"
           export RELEASE_VERSION
-          cargo evin-dev run package-host-probe
+          cargo evin-dev run probe:host-packages
       - name: Run RPM writer tests on macOS
         id: rpm_tests
         if: always()

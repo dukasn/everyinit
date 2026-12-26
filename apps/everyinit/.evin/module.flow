@@ -14,7 +14,7 @@ tasks:
   build:
     stage: Build
     description: "Build the Everyinit home page and Evin-powered docs routes"
-    needs: [site:routes]
+    needs: [routes]
     steps:
       - run: EVIN_DOCS_PREBUILT=1 npm run build --workspace @everyinit/site
 
@@ -29,7 +29,7 @@ tasks:
     stage: Preview
     description: "Build and preview at http://127.0.0.1:8788 through Cloudflare Pages"
     service: true
-    needs: [site:build]
+    needs: [build]
     watch:
       paths:
         - docs/**
@@ -46,21 +46,21 @@ tasks:
   check:
     stage: Check
     description: "Type-check the Everyinit Astro site"
-    needs: [site:routes]
+    needs: [routes]
     steps:
       - run: npm run check --workspace @everyinit/site
 
   e2e:
     stage: Test
     description: "Run browser tests for the Everyinit home and documentation site"
-    needs: [site:verify]
+    needs: [verify]
     steps:
       - run: npm exec -- playwright test --config ../../playwright.config.mjs tests/site.spec.mjs
 
   verify:
     stage: Test
     description: "Type-check and build the Everyinit site"
-    needs: [site:routes]
+    needs: [routes]
     steps:
       - run: npm run check:locales --workspace @everyinit/site
       - run: npm exec -- oxfmt --check src scripts/check-locales.mjs scripts/generate-middleware-routes.mjs scripts/indexnow-ping.mjs astro.config.mjs functions/_middleware.ts package.json tests/indexnow-ping.test.mjs tests/site.spec.mjs README.md tsconfig.json
