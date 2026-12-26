@@ -71,6 +71,7 @@ pub const UI_OUTPUT_MIN_DELAY_MS: u64 = 200;
 pub const SPINNER_TEXT_MIN_LIFETIME_MS: u64 = 300;
 
 // --- Modules ---
+pub(crate) mod ansi;
 pub mod layout;
 pub mod logger;
 pub mod spinner;

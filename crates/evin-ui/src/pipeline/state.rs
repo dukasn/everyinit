@@ -63,6 +63,8 @@ pub enum PendingLog {
         nested: bool,
     },
     TaskOutput(String),
+    Interrupt(String),
+    BlankLine,
     DebugContinuation {
         message: String,
         nested: bool,
@@ -608,6 +610,7 @@ pub struct PipelineState {
     pub watch_scope: Option<String>,
     pub watch_attempt: u64,
     pub watch_attempt_open: bool,
+    pub watch_previous_failed: bool,
     pub run_scope: Option<String>,
     pub run_critical: bool,
     pub run_failure_code: Option<String>,
@@ -636,6 +639,7 @@ impl PipelineState {
             watch_scope: None,
             watch_attempt: 0,
             watch_attempt_open: false,
+            watch_previous_failed: false,
             run_scope: None,
             run_critical: false,
             run_failure_code: None,
@@ -863,6 +867,9 @@ impl PipelineState {
                 duration,
             } => {
                 if self.watch_attempt_open {
+                    if !stopped && !succeeded {
+                        self.watch_previous_failed = true;
+                    }
                     self.enqueue(PendingLog::TaskResult {
                         kind: "attempt".to_string(),
                         name: format!("{:02}", self.watch_attempt),
@@ -910,6 +917,7 @@ impl PipelineState {
                     } else {
                         format!("path={changed}")
                     };
+                    self.enqueue(PendingLog::BlankLine);
                     self.enqueue(PendingLog::TaskResult {
                         kind: "watch".to_string(),
                         name,
@@ -918,7 +926,7 @@ impl PipelineState {
                         detail,
                     });
                 } else if line.starts_with("^C ") {
-                    self.enqueue(PendingLog::TaskOutput(line));
+                    self.enqueue(PendingLog::Interrupt(line));
                 } else if let Some(name) = self.daemons.iter().next()
                     && let Some(task) = self.tracker.get_mut(name)
                 {
@@ -929,20 +937,27 @@ impl PipelineState {
                 waiting_for_fix, ..
             } => {
                 if let Some(name) = &self.watch_scope {
+                    let (status, detail) = if waiting_for_fix {
+                        self.watch_previous_failed = true;
+                        (
+                            "waiting",
+                            format!("attempt={:02} status=awaiting_fix", self.watch_attempt),
+                        )
+                    } else if self.watch_previous_failed {
+                        self.watch_previous_failed = false;
+                        (
+                            "live",
+                            format!("attempt={:02} recovered=true", self.watch_attempt),
+                        )
+                    } else {
+                        ("live", format!("attempt={:02}", self.watch_attempt))
+                    };
                     self.enqueue(PendingLog::TaskResult {
                         kind: "watch".to_string(),
                         name: name.clone(),
                         marker: '~',
-                        status: if waiting_for_fix { "waiting" } else { "live" }.to_string(),
-                        detail: format!(
-                            "attempt={:02} state={}",
-                            self.watch_attempt,
-                            if waiting_for_fix {
-                                "awaiting_fix"
-                            } else {
-                                "watching"
-                            }
-                        ),
+                        status: status.to_string(),
+                        detail,
                     });
                 }
             }

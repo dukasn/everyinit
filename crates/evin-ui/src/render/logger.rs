@@ -20,12 +20,14 @@ struct ScopeEventOptions {
     timestamp: bool,
     indent_continuations: bool,
     single_line: bool,
+    blank_scope: bool,
 }
 
 pub struct Logger {
     layout: Layout,
     theme: Theme,
     backend: std::sync::Arc<dyn OutputBackend>,
+    color_override: Option<bool>,
 }
 
 impl Logger {
@@ -34,50 +36,50 @@ impl Logger {
             layout,
             theme: Theme::default(),
             backend,
+            color_override: None,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_color_override(mut self, enabled: bool) -> Self {
+        self.color_override = Some(enabled);
+        self
+    }
+
+    fn color_enabled(&self) -> bool {
+        self.color_override
+            .unwrap_or_else(|| ansi::ansi_enabled(self.backend.is_terminal()))
     }
 
     fn preserves_ansi(&self) -> bool {
-        self.backend.is_terminal() || std::env::var_os("EVIN_TAPE").is_some()
+        self.color_enabled()
     }
 
-    fn ansi(code: u8, value: &str) -> String {
-        Self::ansi_sequence(&code.to_string(), value)
+    fn paint(&self, codes: &str, value: &str) -> String {
+        ansi::paint(self.color_enabled(), codes, value)
     }
 
-    fn ansi_sequence(codes: &str, value: &str) -> String {
-        if console::colors_enabled() || std::env::var_os("EVIN_TAPE").is_some() {
-            format!("\x1b[{codes}m{value}\x1b[0m")
-        } else {
-            value.to_owned()
-        }
-    }
-
-    fn lifecycle_style(status: &str) -> String {
-        let code = match status {
-            "started" | "watching" => 37,
-            "ok" => 32,
-            "ready" | "live" => 92,
-            "change" => 95,
-            "stopped" | "waiting" | "warn" => 33,
-            "failed" | "error" => 91,
-            "critical" => 91,
-            "info" => 36,
-            "note" => 90,
-            _ => 37,
+    fn lifecycle_style(&self, kind: &str, status: &str) -> String {
+        let codes = match status {
+            "started" | "watching" => ansi::SGR_TEXT,
+            "ok" if kind == "run" => ansi::SGR_GREEN_HI,
+            "ok" => ansi::SGR_GREEN,
+            "ready" | "live" => ansi::SGR_GREEN_HI,
+            "change" => ansi::SGR_PURPLE_HI,
+            "stopped" | "waiting" | "warn" | "skipped" => ansi::SGR_AMBER,
+            "failed" | "error" => ansi::SGR_RED_HI,
+            "critical" => ansi::SGR_CRITICAL,
+            "info" => ansi::SGR_CYAN,
+            "note" => ansi::SGR_DIM,
+            _ => ansi::SGR_TEXT,
         };
-        if status == "critical" {
-            if console::colors_enabled() || std::env::var_os("EVIN_TAPE").is_some() {
-                format!("\x1b[1;{code}m{status}\x1b[0m")
-            } else {
-                status.to_owned()
-            }
-        } else {
-            Self::ansi(code, status)
-        }
+        self.paint(codes, status)
     }
 
-    fn detail_style(detail: &str, status: &str) -> String {
+    fn detail_style(&self, detail: &str, status: &str) -> String {
+        if status == "note" {
+            return self.paint(ansi::SGR_DIM, detail);
+        }
         detail
             .split_inclusive(char::is_whitespace)
             .map(|part| {
@@ -88,29 +90,46 @@ impl Logger {
                 let leading = part.len() - part.trim_start().len();
                 let trailing = part.len() - part.trim_end().len();
                 let content = &part[leading..part.len() - trailing];
-                let styled = if content.starts_with("[E_") || content.starts_with("[W_") {
-                    Self::ansi(90, content)
+                let styled = if content == "$"
+                    || content.starts_with("[E_")
+                    || content.starts_with("[W_")
+                {
+                    self.paint(ansi::SGR_DIM, content)
                 } else if let Some((key, value)) = content.split_once('=') {
-                    let value_code = match key {
+                    let value_codes = match key {
+                        "timestamp" => ansi::SGR_DIM,
+                        "url" => ansi::SGR_GREEN_HI,
+                        "cycles" | "errors" | "warnings" if value == "0" => ansi::SGR_GREEN_HI,
+                        "passed" => ansi::SGR_GREEN,
+                        "routes" if value == "valid" => ansi::SGR_GREEN,
+                        "recovered" if value == "true" => ansi::SGR_GREEN_HI,
+                        "files" => ansi::SGR_PURPLE_HI,
                         "path" | "paths" | "source" | "source_dir" | "location" | "cwd"
-                        | "workspace_root" | "uses" => 35,
-                        "url" => 92,
-                        "reason" | "signal" if status == "stopped" => 33,
-                        "code" if value.starts_with('E') || status == "error" => 91,
-                        "exit" if value != "0" => 91,
-                        "warnings" | "failed" if value != "0" => 33,
-                        "cycles" | "errors" if value == "0" => 92,
-                        _ => 37,
+                        | "workspace_root" | "uses" => ansi::SGR_PURPLE,
+                        "reason" | "signal"
+                            if matches!(status, "stopped" | "skipped" | "waiting") =>
+                        {
+                            ansi::SGR_AMBER
+                        }
+                        "status" if value == "awaiting_fix" => ansi::SGR_AMBER,
+                        "warnings" if value != "0" => ansi::SGR_AMBER,
+                        "code" if value.starts_with("W_") || status == "warn" => ansi::SGR_AMBER,
+                        "code"
+                            if value.starts_with("E_")
+                                || matches!(status, "error" | "critical" | "failed") =>
+                        {
+                            ansi::SGR_RED_HI
+                        }
+                        "failed" | "exit" if value != "0" => ansi::SGR_RED_HI,
+                        _ => ansi::SGR_TEXT,
                     };
                     format!(
                         "{}{}",
-                        Self::ansi(90, &format!("{key}=")),
-                        Self::ansi(value_code, value)
+                        self.paint(ansi::SGR_DIM, &format!("{key}=")),
+                        self.paint(value_codes, value)
                     )
-                } else if status == "note" {
-                    Self::ansi(90, content)
                 } else {
-                    Self::ansi(37, content)
+                    self.paint(ansi::SGR_TEXT, content)
                 };
                 format!(
                     "{}{}{}",
@@ -128,16 +147,6 @@ impl Logger {
         } else {
             self.backend
                 .write_line(console::strip_ansi_codes(text).as_ref())
-                .await;
-        }
-    }
-
-    async fn write_str(&self, text: &str) {
-        if self.preserves_ansi() {
-            self.backend.write_str(text).await;
-        } else {
-            self.backend
-                .write_str(console::strip_ansi_codes(text).as_ref())
                 .await;
         }
     }
@@ -315,6 +324,7 @@ impl Logger {
                 timestamp: true,
                 indent_continuations: status == "info",
                 single_line: false,
+                blank_scope: false,
             },
         )
         .await;
@@ -332,6 +342,7 @@ impl Logger {
                 timestamp: false,
                 indent_continuations: false,
                 single_line: true,
+                blank_scope: false,
             },
         )
         .await;
@@ -349,9 +360,29 @@ impl Logger {
                 timestamp: false,
                 indent_continuations: true,
                 single_line: false,
+                blank_scope: true,
             },
         )
         .await;
+    }
+
+    pub async fn interrupt_line(&self, message: &str) {
+        let rendered = if let Some(rest) = message.strip_prefix("^C") {
+            format!(
+                "{}{}",
+                self.paint(ansi::SGR_AMBER, "^C"),
+                self.paint(ansi::SGR_TEXT, rest)
+            )
+        } else {
+            self.paint(ansi::SGR_AMBER, message)
+        };
+        self.write_line(&rendered).await;
+        self.backend.flush().await;
+    }
+
+    pub async fn blank_line(&self) {
+        self.write_line("").await;
+        self.backend.flush().await;
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -366,58 +397,69 @@ impl Logger {
         options: ScopeEventOptions,
     ) {
         let field_width: usize = if nested { 20 } else { 22 };
-        let max_scope_width = field_width.saturating_sub(1);
-        let scope_capacity = max_scope_width
-            .saturating_sub(console::measure_text_width(&format!("[{kind}:")))
-            .saturating_sub(4);
-        let scope_name =
-            if console::measure_text_width(&format!("[{kind}:{name}]")) > max_scope_width {
-                format!(
-                    "{}...",
-                    name.chars().take(scope_capacity).collect::<String>()
-                )
+        let (styled_scope, scope_padding) = if options.blank_scope {
+            (String::new(), " ".repeat(field_width))
+        } else {
+            let max_scope_width = field_width.saturating_sub(1);
+            let scope_capacity = max_scope_width
+                .saturating_sub(console::measure_text_width(&format!("[{kind}:")))
+                .saturating_sub(4);
+            let scope_name =
+                if console::measure_text_width(&format!("[{kind}:{name}]")) > max_scope_width {
+                    format!(
+                        "{}...",
+                        name.chars().take(scope_capacity).collect::<String>()
+                    )
+                } else {
+                    name.to_string()
+                };
+            let plain_scope = format!("[{kind}:{scope_name}]");
+            let scope_width = console::measure_text_width(&plain_scope);
+            let scope_codes = if kind == "watch" {
+                ansi::SGR_PURPLE_HI
+            } else if matches!(status, "live" | "ready") {
+                ansi::SGR_GREEN_HI
             } else {
-                name.to_string()
+                ansi::SGR_SCOPE
             };
-        let scope = format!("[{kind}:{scope_name}]");
-        let scope = if kind == "watch" {
-            Self::ansi(95, &scope)
-        } else if matches!(status, "live" | "ready") {
-            Self::ansi(92, &scope)
-        } else {
-            Self::ansi(97, &scope)
+            (
+                self.paint(scope_codes, &plain_scope),
+                " ".repeat(field_width.saturating_sub(scope_width)),
+            )
         };
-        let scope_width = console::measure_text_width(&scope);
-        let scope_padding = " ".repeat(field_width.saturating_sub(scope_width));
-        let marker = marker.to_string();
-        let marker = match (marker.as_str(), status) {
-            ("+", _) => Self::ansi(92, &marker),
-            (">", _) => Self::ansi(32, &marker),
-            ("~", "live" | "ready") => Self::ansi(92, &marker),
-            ("~", "waiting") => Self::ansi(33, &marker),
-            ("~", _) => self.theme.success_color.apply_to(marker).to_string(),
-            ("!", _) => Self::ansi(91, &marker),
-            ("?" | "-", _) => Self::ansi(33, &marker),
-            ("^", _) => Self::ansi(95, &marker),
-            ("\\", _) => Self::ansi(90, &marker),
-            _ => self.theme.frame_color.apply_to(marker).to_string(),
+        let marker_plain = marker.to_string();
+        let marker_codes = match (marker_plain.as_str(), status) {
+            ("+", _) => ansi::SGR_GREEN_HI,
+            (">", _) => ansi::SGR_GREEN,
+            ("~", "waiting") => ansi::SGR_AMBER,
+            ("~", _) => ansi::SGR_GREEN_HI,
+            ("!", _) => ansi::SGR_RED_HI,
+            ("?" | "-", _) => ansi::SGR_AMBER,
+            ("^", _) => ansi::SGR_PURPLE_HI,
+            ("\\", _) => ansi::SGR_DIM,
+            _ => ansi::SGR_DIM,
         };
-        let styled_status = Self::lifecycle_style(status);
-        let status_padding = " ".repeat(9usize.saturating_sub(console::measure_text_width(status)));
+        let styled_marker = self.paint(marker_codes, &marker_plain);
+        let status_width = console::measure_text_width(status);
+        let styled_status = self.lifecycle_style(kind, status);
+        let status_padding = " ".repeat(9usize.saturating_sub(status_width));
+        let watch_rail = format!("{} ", self.paint(ansi::SGR_PURPLE, "|"));
         let prefix = if nested {
-            let rail = self.theme.watch_color.apply_to("| ");
-            format!("{rail}{marker} {scope}{scope_padding}{styled_status}{status_padding}")
-        } else {
-            format!("{marker} {scope}{scope_padding}{styled_status}{status_padding}")
-        };
-        let continuation_marker = self.theme.frame_color.apply_to("|");
-        let continuation_prefix = if nested {
-            let rail = self.theme.watch_color.apply_to("| ");
             format!(
-                "{rail}{continuation_marker} {scope}{scope_padding}{styled_status}{status_padding}"
+                "{watch_rail}{styled_marker} {styled_scope}{scope_padding}{styled_status}{status_padding}"
             )
         } else {
-            format!("{continuation_marker} {scope}{scope_padding}{styled_status}{status_padding}")
+            format!("{styled_marker} {styled_scope}{scope_padding}{styled_status}{status_padding}")
+        };
+        let continuation_marker = self.paint(ansi::SGR_DIM, "|");
+        let continuation_prefix = if nested {
+            format!(
+                "{watch_rail}{continuation_marker} {styled_scope}{scope_padding}{styled_status}{status_padding}"
+            )
+        } else {
+            format!(
+                "{continuation_marker} {styled_scope}{scope_padding}{styled_status}{status_padding}"
+            )
         };
         let mut detail = if !options.timestamp || self.backend.is_terminal() {
             detail.to_string()
@@ -444,21 +486,18 @@ impl Logger {
         if let Some(first_line) = wrapped.first() {
             self.write_line(&format!(
                 "{prefix}{}",
-                Self::detail_style(first_line, status)
+                self.detail_style(first_line, status)
             ))
             .await;
             for line in wrapped.iter().skip(1) {
                 if options.indent_continuations {
                     let body_prefix = self.scope_body_prefix(nested);
-                    self.write_line(&format!(
-                        "{body_prefix}{}",
-                        Self::detail_style(line, status)
-                    ))
-                    .await;
+                    self.write_line(&format!("{body_prefix}{}", self.detail_style(line, status)))
+                        .await;
                 } else {
                     self.write_line(&format!(
                         "{continuation_prefix}{}",
-                        Self::detail_style(line, status)
+                        self.detail_style(line, status)
                     ))
                     .await;
                 }
@@ -476,19 +515,19 @@ impl Logger {
             .layout
             .wrap_with_margin_preserving_words(detail, prefix_width)
         {
-            self.write_line(&format!("{prefix}{line}")).await;
+            self.write_line(&format!("{prefix}{}", self.paint(ansi::SGR_TEXT, &line)))
+                .await;
         }
         self.backend.flush().await;
     }
 
     fn scope_body_prefix(&self, nested: bool) -> String {
-        let field_width: usize = if nested { 20 } else { 22 };
-        let gutter = self.theme.frame_color.apply_to("|").to_string();
+        let gutter = self.paint(ansi::SGR_DIM, "|");
         if nested {
-            let rail = self.theme.watch_color.apply_to("| ");
-            format!("{rail}{gutter}{}", " ".repeat(field_width))
+            let rail = self.paint(ansi::SGR_PURPLE, "|");
+            format!("{rail} {gutter}{}", " ".repeat(21))
         } else {
-            format!("{gutter} {}", " ".repeat(field_width + 1))
+            format!("{gutter}{}", " ".repeat(23))
         }
     }
 
@@ -496,11 +535,24 @@ impl Logger {
         if line.trim().is_empty() {
             return;
         }
-        let rail = self.theme.frame_color.apply_to("|").to_string();
-        let prefix = if nested { "|   |   " } else { "|   " };
+        let rail_prefix = if nested {
+            format!(
+                "{}   {}   ",
+                self.paint(ansi::SGR_PURPLE, "|"),
+                self.paint(ansi::SGR_DIM, "|")
+            )
+        } else {
+            format!("{}   ", self.paint(ansi::SGR_DIM, "|"))
+        };
+        let plain_prefix_width = if nested { 8 } else { 4 };
+        if line.contains('\x1b') {
+            self.write_line(&format!("{rail_prefix}{line}")).await;
+            self.backend.flush().await;
+            return;
+        }
         let wrapped = self
             .layout
-            .wrap_with_margin_preserving_words(line, prefix.len());
+            .wrap_with_margin_preserving_words(line, plain_prefix_width);
         for line in wrapped {
             let body = line
                 .split_inclusive(char::is_whitespace)
@@ -518,7 +570,7 @@ impl Logger {
                         format!(
                             "{}{}{}",
                             &part[..leading],
-                            Self::ansi(90, &part[leading..part.len() - trailing]),
+                            self.paint(ansi::SGR_DIM, &part[leading..part.len() - trailing]),
                             &part[part.len() - trailing..]
                         )
                     } else if path.starts_with("/docs/")
@@ -533,33 +585,36 @@ impl Logger {
                         format!(
                             "{}{}{}",
                             &part[..leading],
-                            Self::ansi_sequence("2;35", &part[leading..part.len() - trailing]),
+                            self.paint(ansi::SGR_PURPLE, &part[leading..part.len() - trailing]),
                             &part[part.len() - trailing..]
                         )
                     } else {
-                        Self::ansi(37, part)
+                        self.paint(ansi::SGR_TEXT, part)
                     }
                 })
                 .collect::<String>();
-            self.write_line(&format!(
-                "{rail}{}{body}",
-                if nested { "   |   " } else { "   " }
-            ))
-            .await;
+            self.write_line(&format!("{rail_prefix}{body}")).await;
         }
         self.backend.flush().await;
     }
 
     pub async fn debug_continuation(&self, message: &str, nested: bool) {
-        let rail = self.theme.frame_color.apply_to("|").to_string();
         let prefix = if nested {
-            format!("{rail} {rail}")
+            format!(
+                "{} {}",
+                self.paint(ansi::SGR_PURPLE, "|"),
+                self.paint(ansi::SGR_DIM, "|")
+            )
         } else {
-            rail
+            self.paint(ansi::SGR_DIM, "|")
         };
         let padding = " ".repeat(24usize.saturating_sub(console::measure_text_width(&prefix)));
         for line in self.layout.wrap_with_margin(message, 24) {
-            self.write_line(&format!("{prefix}{padding}{line}")).await;
+            self.write_line(&format!(
+                "{prefix}{padding}{}",
+                self.detail_style(&line, "info")
+            ))
+            .await;
         }
         self.backend.flush().await;
     }
@@ -661,16 +716,20 @@ impl Logger {
         } else {
             ""
         };
-        self.write_str(&format!(
-            "{}{} {} {}  {}  {}",
-            prefix,
+        let body = format!(
+            "{} {} {}  {}  {}",
             sym,
             dim.apply_to("daemon -"),
             name,
             arrow,
             dim.apply_to(elapsed_str)
-        ))
-        .await;
+        );
+        let body = if self.preserves_ansi() {
+            body
+        } else {
+            console::strip_ansi_codes(&body).into_owned()
+        };
+        self.backend.write_str(&format!("{prefix}{body}")).await;
         self.backend.flush().await;
     }
 
@@ -859,7 +918,7 @@ mod tests {
                 assert!(plain.starts_with("| [task:docs:build]"), "{plain}");
                 assert!(plain.contains("info"), "{plain}");
             } else {
-                assert!(plain.starts_with("|                        "), "{plain}");
+                assert!(plain.starts_with("|                       "), "{plain}");
                 assert!(!plain.contains("[task:docs:build]"), "{plain}");
             }
         }
@@ -899,7 +958,7 @@ mod tests {
             plain
                 .iter()
                 .skip(1)
-                .all(|line| line.starts_with("|                        "))
+                .all(|line| line.starts_with("|                       "))
         );
         assert!(
             plain
@@ -1031,5 +1090,127 @@ mod tests {
                 "Each frame must atomically start with carriage return and line clear escape sequence"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn linear_output_uses_strict_ansi_16_color_tokens() {
+        let backend = Arc::new(RecordingBackend {
+            terminal: true,
+            ..Default::default()
+        });
+        let logger =
+            Logger::new(Layout::with_width(100), backend.clone()).with_color_override(true);
+
+        logger
+            .scope_event("task", "build", '+', "ok", "passed=12 elapsed=1.2s", false)
+            .await;
+        logger
+            .scope_event(
+                "run",
+                "verify",
+                '\\',
+                "ok",
+                "tasks=1/1 warnings=0 elapsed=1.2s",
+                false,
+            )
+            .await;
+        logger
+            .scope_event(
+                "watch",
+                "site:preview",
+                '^',
+                "change",
+                "files=2 path=docs/book",
+                false,
+            )
+            .await;
+        logger
+            .scope_event(
+                "task",
+                "lint",
+                '|',
+                "warn",
+                "code=W_701 deprecated field",
+                false,
+            )
+            .await;
+        logger
+            .diagnostic_note("lint", "rename 'on.hook' -> 'on.hooks'", false)
+            .await;
+        logger
+            .scope_event(
+                "run",
+                "deploy",
+                '\\',
+                "failed",
+                "code=E_501 failed=1 exit=1",
+                false,
+            )
+            .await;
+        logger
+            .interrupt_line("^C interrupt received · shutting down server")
+            .await;
+        logger
+            .task_output("built apps/everyinit/src/index.astro", true)
+            .await;
+
+        let lines = backend.lines.lock().unwrap();
+        // No 256-color escapes in linear output
+        assert!(
+            lines.iter().all(|line| !line.contains("\x1b[38;5;")),
+            "found 256-color leak: {lines:?}"
+        );
+        // Task ok uses standard green (32), run closing ok uses bright green (92)
+        assert!(lines[0].contains("\x1b[92m+\x1b[0m"));
+        assert!(lines[0].contains("\x1b[32mok\x1b[0m"));
+        assert!(lines[0].contains("\x1b[90mpassed=\x1b[0m\x1b[32m12\x1b[0m"));
+        assert!(lines[1].contains("\x1b[90m\\\x1b[0m"));
+        assert!(lines[1].contains("\x1b[92mok\x1b[0m"));
+        assert!(lines[1].contains("\x1b[90mwarnings=\x1b[0m\x1b[92m0\x1b[0m"));
+        // Watch change uses bright purple for files= and purple for path=
+        assert!(lines[2].contains("\x1b[95m^\x1b[0m"));
+        assert!(lines[2].contains("\x1b[95m[watch:site:preview]\x1b[0m"));
+        assert!(lines[2].contains("\x1b[90mfiles=\x1b[0m\x1b[95m2\x1b[0m"));
+        assert!(lines[2].contains("\x1b[90mpath=\x1b[0m\x1b[35mdocs/book\x1b[0m"));
+        // Warning code=W_701 is amber
+        assert!(lines[3].contains("\x1b[90mcode=\x1b[0m\x1b[33mW_701\x1b[0m"));
+        // Attached note leaves scope blank and aligns note at column 25 in dim gray
+        let plain_note = console::strip_ansi_codes(&lines[4]);
+        assert!(!plain_note.contains("[task:lint]"), "{plain_note}");
+        assert_eq!(plain_note.find("note"), Some(24), "{plain_note}");
+        assert!(lines[4].contains("\x1b[90mnote\x1b[0m"));
+        // Failed run uses red_hi for code=, failed=, exit=
+        assert!(lines[5].contains("\x1b[90mcode=\x1b[0m\x1b[91mE_501\x1b[0m"));
+        assert!(lines[5].contains("\x1b[90mfailed=\x1b[0m\x1b[91m1\x1b[0m"));
+        assert!(lines[5].contains("\x1b[90mexit=\x1b[0m\x1b[91m1\x1b[0m"));
+        // ^C interrupt renders flush at col 1 in amber without a rail
+        assert!(lines[6].starts_with("\x1b[33m^C\x1b[0m"));
+        assert!(!console::strip_ansi_codes(&lines[6]).starts_with('|'));
+        // Nested task output uses purple outer rail and dim inner rail
+        assert!(lines[7].starts_with("\x1b[35m|\x1b[0m   \x1b[90m|\x1b[0m   "));
+        assert!(lines[7].contains("\x1b[35mapps/everyinit/src/index.astro\x1b[0m"));
+    }
+
+    #[tokio::test]
+    async fn disabled_color_strips_child_ansi_and_emits_zero_escapes() {
+        let backend = Arc::new(RecordingBackend {
+            terminal: true,
+            ..Default::default()
+        });
+        let logger =
+            Logger::new(Layout::with_width(80), backend.clone()).with_color_override(false);
+
+        logger
+            .scope_event("task", "build", '>', "started", "$ cargo build", false)
+            .await;
+        logger
+            .task_output("\x1b[32mCompiling\x1b[0m evin v0.3.5", false)
+            .await;
+        logger.scope_body("details aligned at col 25", true).await;
+
+        let lines = backend.lines.lock().unwrap();
+        assert!(lines.iter().all(|line| !line.contains('\x1b')), "{lines:?}");
+        assert_eq!(lines[1], "|   Compiling evin v0.3.5");
+        assert_eq!(lines[2].find("details"), Some(24), "{:?}", lines[2]);
     }
 }

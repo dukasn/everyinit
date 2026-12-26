@@ -191,6 +191,12 @@ impl TerminalPresenter {
                         .task_output(line, state.watch_scope.is_some())
                         .await
                 }
+                PendingLog::Interrupt(line) => {
+                    self.logger.interrupt_line(line).await;
+                }
+                PendingLog::BlankLine => {
+                    self.logger.blank_line().await;
+                }
                 PendingLog::DebugContinuation { message, nested } => {
                     self.logger.debug_continuation(message, *nested).await;
                 }
@@ -335,7 +341,10 @@ impl TerminalPresenter {
             let command = latest_task
                 .command
                 .as_deref()
-                .map(|command| format!(" $ {command}"))
+                .map(|command| {
+                    let command = command.strip_prefix("(cmd) ").unwrap_or(command);
+                    format!(" $ {command}")
+                })
                 .unwrap_or_default();
             let msg = format!("[task:{task_name}] started{command}");
 
@@ -723,8 +732,8 @@ mod tests {
             line.contains("| [task:lint]") && line.contains("warn") && line.contains("code=W_701")
         }));
         assert!(lines.iter().any(|line| {
-            line.contains("| [task:lint]")
-                && line.contains("note")
+            line.starts_with("|                       note")
+                && !line.contains("[task:lint]")
                 && line.contains("hint=rename on.hook to on.hooks")
         }));
         assert!(!lines.iter().any(|line| line.contains("╭─(error)")));
@@ -961,7 +970,11 @@ mod tests {
 
         let lines = backend.lines.lock().unwrap();
         assert!(lines.iter().any(|line| {
-            line.contains("> [task:build] started $ cargo build") && line.contains("elapsed=")
+            let plain = console::strip_ansi_codes(line);
+            plain.starts_with("> [task:build]")
+                && plain.find("started") == Some(24)
+                && plain.contains("$ cargo build")
+                && plain.contains("elapsed=")
         }));
     }
 
@@ -1381,6 +1394,101 @@ mod tests {
         assert!(ui.is_idle());
         assert_eq!(ui.state.tracker.running_count(), 0);
     }
+
+    #[tokio::test]
+    async fn watch_recovery_marks_waiting_and_recovered_with_clean_cycle_breaks() {
+        let backend = Arc::new(RecordingBackend::new(false));
+        let mut ui = PipelineUI::with_backend(Mode::Normal, false, false, false, backend.clone());
+
+        emit(
+            &mut ui,
+            UIEvent::WatchStarted {
+                name: "site:preview".into(),
+                paths: vec!["docs/**".into()],
+            },
+        )
+        .await;
+        emit(
+            &mut ui,
+            UIEvent::WatchAttemptFinished {
+                succeeded: false,
+                stopped: false,
+                duration: std::time::Duration::from_millis(900),
+            },
+        )
+        .await;
+        emit(
+            &mut ui,
+            UIEvent::WatchIdle {
+                message: "watching".into(),
+                waiting_for_fix: true,
+            },
+        )
+        .await;
+        emit(
+            &mut ui,
+            UIEvent::WatchEvent {
+                line: "14:00:00  change   docs/guide/intro.md".into(),
+            },
+        )
+        .await;
+        ui.reset_session().await;
+        emit(
+            &mut ui,
+            UIEvent::Restarting {
+                display_name: "site:preview".into(),
+                duration: std::time::Duration::from_millis(50),
+            },
+        )
+        .await;
+        emit(
+            &mut ui,
+            UIEvent::WatchAttemptFinished {
+                succeeded: true,
+                stopped: false,
+                duration: std::time::Duration::from_secs(2),
+            },
+        )
+        .await;
+        emit(
+            &mut ui,
+            UIEvent::WatchIdle {
+                message: "watching".into(),
+                waiting_for_fix: false,
+            },
+        )
+        .await;
+        emit(
+            &mut ui,
+            UIEvent::WatchEvent {
+                line: "^C interrupt received · shutting down server".into(),
+            },
+        )
+        .await;
+
+        let lines = backend.lines.lock().unwrap();
+        assert!(lines.iter().any(|line| {
+            line.contains("~ [watch:site:preview]")
+                && line.contains("waiting")
+                && line.contains("status=awaiting_fix")
+        }));
+        let change_idx = lines
+            .iter()
+            .position(|line| line.contains("^ [watch:site:preview]"))
+            .unwrap();
+        assert_eq!(lines[change_idx - 1], "");
+        assert!(lines.iter().any(|line| {
+            line.contains("~ [watch:site:preview]")
+                && line.contains("live")
+                && line.contains("attempt=02")
+                && line.contains("recovered=true")
+        }));
+        assert!(
+            lines
+                .iter()
+                .any(|line| line == "^C interrupt received · shutting down server")
+        );
+    }
 }
 
 impl PipelineUI {
@@ -1422,6 +1530,7 @@ impl PipelineUI {
         let watch_scope = self.state.watch_scope.clone();
         let watch_attempt = self.state.watch_attempt;
         let watch_attempt_open = self.state.watch_attempt_open;
+        let watch_previous_failed = self.state.watch_previous_failed;
         let run_scope = self.state.run_scope.clone();
         let task_count = self.state.task_count;
         let task_success_count = self.state.task_success_count;
@@ -1438,6 +1547,7 @@ impl PipelineUI {
         self.state.watch_scope = watch_scope;
         self.state.watch_attempt = watch_attempt;
         self.state.watch_attempt_open = watch_attempt_open;
+        self.state.watch_previous_failed = watch_previous_failed;
         self.state.run_scope = run_scope;
         self.state.task_count = task_count;
         self.state.task_success_count = task_success_count;

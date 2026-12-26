@@ -98,8 +98,6 @@ impl Spinner {
         let output_lock = self.output_lock.clone();
         let layout = self.layout;
         self.join_handle = Some(tokio::spawn(async move {
-            let theme = Theme::default();
-
             loop {
                 tokio::time::sleep(Duration::from_millis(80)).await;
 
@@ -125,19 +123,10 @@ impl Spinner {
                     continue;
                 }
 
-                let spinner_prefix = theme.success_color.apply_to(">").to_string();
-                let mut time_suffix = String::new();
-                if let Some(start) = start_time {
-                    let secs = start.elapsed().as_secs_f64();
-                    let s = crate::utils::format_duration(secs);
-                    time_suffix = format!("  elapsed={s}");
-                }
-
-                // Live output must occupy exactly one physical row because
-                // redraws clear exactly one row. Reserve the symbol and timer
-                // widths, then crop long task descriptions with an ellipsis.
-                let reserved_width = 2 + console::measure_text_width(&time_suffix);
-                let msg = layout.fit_single_line(&state_msg, reserved_width);
+                let color = ansi::ansi_enabled(backend_clone.is_terminal());
+                let elapsed = start_time
+                    .map(|start| crate::utils::format_duration(start.elapsed().as_secs_f64()));
+                let line = format_live_progress_line(layout, color, &state_msg, elapsed.as_deref());
 
                 let _output_guard = output_lock.lock().await;
                 {
@@ -147,9 +136,7 @@ impl Spinner {
                     }
                 }
                 backend_clone.clear_line().await;
-                backend_clone
-                    .write_str(&format!("{} {}{}", spinner_prefix, msg, time_suffix))
-                    .await;
+                backend_clone.write_str(&line).await;
                 backend_clone.flush().await;
             }
         }));
@@ -219,5 +206,104 @@ impl Drop for Spinner {
         tokio::spawn(async move {
             backend.clear_line().await;
         });
+    }
+}
+
+pub(crate) fn format_live_progress_line(
+    layout: Layout,
+    color: bool,
+    state_msg: &str,
+    elapsed: Option<&str>,
+) -> String {
+    let marker = ansi::paint(color, ansi::SGR_GREEN, ">");
+    let plain_suffix = elapsed
+        .map(|duration| format!("  elapsed={duration}"))
+        .unwrap_or_default();
+    let styled_suffix = elapsed
+        .map(|duration| {
+            format!(
+                "  {}{}",
+                ansi::paint(color, ansi::SGR_DIM, "elapsed="),
+                ansi::paint(color, ansi::SGR_TEXT, duration)
+            )
+        })
+        .unwrap_or_default();
+
+    if let Some((scope_raw, rest)) = state_msg.split_once(" started")
+        && scope_raw.starts_with('[')
+        && scope_raw.ends_with(']')
+    {
+        let field_width: usize = 22;
+        let max_scope_width = field_width - 1;
+        let scope_plain = if console::measure_text_width(scope_raw) > max_scope_width {
+            let inner = scope_raw.trim_end_matches(']');
+            let capacity = max_scope_width.saturating_sub(4);
+            format!("{}...]", inner.chars().take(capacity).collect::<String>())
+        } else {
+            scope_raw.to_string()
+        };
+        let scope_padding =
+            " ".repeat(field_width.saturating_sub(console::measure_text_width(&scope_plain)));
+        let styled_scope = ansi::paint(color, ansi::SGR_SCOPE, &scope_plain);
+        let styled_status = ansi::paint(color, ansi::SGR_TEXT, "started");
+        let status_padding = " ".repeat(9usize.saturating_sub("started".len()));
+        let detail_plain = rest.trim_start();
+        let detail_styled = if detail_plain.is_empty() {
+            String::new()
+        } else {
+            let reserved = 2 + field_width + 9 + console::measure_text_width(&plain_suffix);
+            let fitted = layout.fit_single_line(detail_plain, reserved);
+            if let Some(cmd) = fitted.strip_prefix("$ ") {
+                format!(
+                    "{} {}",
+                    ansi::paint(color, ansi::SGR_DIM, "$"),
+                    ansi::paint(color, ansi::SGR_TEXT, cmd)
+                )
+            } else {
+                ansi::paint(color, ansi::SGR_TEXT, &fitted)
+            }
+        };
+        return format!(
+            "{marker} {styled_scope}{scope_padding}{styled_status}{status_padding}{detail_styled}{styled_suffix}"
+        );
+    }
+
+    let reserved_width = 2 + console::measure_text_width(&plain_suffix);
+    let msg = layout.fit_single_line(state_msg, reserved_width);
+    format!(
+        "{marker} {}{styled_suffix}",
+        ansi::paint(color, ansi::SGR_TEXT, &msg)
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn live_progress_line_aligns_started_at_column_25_and_respects_color_flag() {
+        let layout = Layout::with_width(80);
+        let plain = format_live_progress_line(
+            layout,
+            false,
+            "[task:build] started $ cargo build --workspace",
+            Some("3.2s"),
+        );
+        assert!(!plain.contains('\x1b'));
+        assert_eq!(plain.find("started"), Some(24), "{plain}");
+        assert!(plain.contains("$ cargo build --workspace"));
+        assert!(plain.contains("elapsed=3.2s"));
+
+        let colored = format_live_progress_line(
+            layout,
+            true,
+            "[task:build] started $ cargo build --workspace",
+            Some("3.2s"),
+        );
+        assert!(!colored.contains("\x1b[38;5;"), "{colored}");
+        assert!(colored.starts_with("\x1b[32m>\x1b[0m \x1b[97m[task:build]\x1b[0m"));
+        assert!(colored.contains("\x1b[90m$\x1b[0m"));
+        assert!(colored.contains("\x1b[90melapsed=\x1b[0m\x1b[37m3.2s\x1b[0m"));
+        assert_eq!(console::strip_ansi_codes(&colored), plain);
     }
 }
