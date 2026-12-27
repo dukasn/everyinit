@@ -522,11 +522,9 @@ mod tests {
                 .count(),
             0
         );
-        assert!(
-            lines
-                .iter()
-                .any(|line| line.contains("|   Scanning documentation files"))
-        );
+        assert!(lines.iter().any(|line| {
+            console::strip_ansi_codes(line).contains("|   Scanning documentation files")
+        }));
         assert!(
             lines
                 .iter()
@@ -942,11 +940,9 @@ mod tests {
 
         assert_eq!(*backend.cleared_previous.lock().unwrap(), 0);
         let lines = backend.lines.lock().unwrap();
-        assert!(
-            lines
-                .iter()
-                .any(|line| line.contains("|   Scanning documentation files"))
-        );
+        assert!(lines.iter().any(|line| {
+            console::strip_ansi_codes(line).contains("|   Scanning documentation files")
+        }));
         assert!(lines.iter().any(|line| {
             let plain = console::strip_ansi_codes(line);
             plain.contains("~ [task:docs:serve]") && plain.contains("ready")
