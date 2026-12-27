@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generator": "catalog-generator@0.3.5",
+  "generator": "catalog-generator@0.3.6",
   "generated_at": "1970-01-01T00:00:00+00:00",
   "symbols": {
     "RepositoryPolicy": {
@@ -659,9 +659,9 @@
       "summary": "Show when a foreground task has entered a long-running service state.",
       "category": "configuration",
       "handler": "",
-      "hover_markdown": "```flow\nservice: true\n```\n\n**Long-running service task** (`task.service`): Show when a foreground task has entered a long-running service state.\n\nMarks a foreground task such as a development server or local preview server as a service. If it remains active for five seconds, the terminal prints a `~ live` lifecycle line. Finite tasks remain `started` until completion.",
-      "hover_plaintext": "service: true\n\nLong-running service task (task.service): Show when a foreground task has entered a long-running service state.\n\nMarks a foreground task such as a development server or local preview server as a service. If it remains active for five seconds, the terminal prints a ~ live lifecycle line. Finite tasks remain started until completion.",
-      "terminal_ansi": "\u001b[1;36mservice: true\u001b[0m\n\n\u001b[1mLong-running service task\u001b[0m (task.service): Show when a foreground task has entered a long-running service state.\n\nMarks a foreground task such as a development server or local preview server as a service. If it remains active for five seconds, the terminal prints a \u001b[33m~ live\u001b[0m lifecycle line. Finite tasks remain \u001b[33mstarted\u001b[0m until completion."
+      "hover_markdown": "```flow\nservice: true\n```\n\n**Long-running service task** (`task.service`): Show when a foreground task has entered a long-running service state.\n\nMarks a foreground task such as a development server or local preview server as a service. If it remains active for five seconds, the terminal prints a `~ live` lifecycle line. Tasks with a `watch` block receive the same long-running state while their supervised task is active. Finite tasks remain `started` until completion.",
+      "hover_plaintext": "service: true\n\nLong-running service task (task.service): Show when a foreground task has entered a long-running service state.\n\nMarks a foreground task such as a development server or local preview server as a service. If it remains active for five seconds, the terminal prints a ~ live lifecycle line. Tasks with a watch block receive the same long-running state while their supervised task is active. Finite tasks remain started until completion.",
+      "terminal_ansi": "\u001b[1;36mservice: true\u001b[0m\n\n\u001b[1mLong-running service task\u001b[0m (task.service): Show when a foreground task has entered a long-running service state.\n\nMarks a foreground task such as a development server or local preview server as a service. If it remains active for five seconds, the terminal prints a \u001b[33m~ live\u001b[0m lifecycle line. Tasks with a \u001b[33mwatch\u001b[0m block receive the same long-running state while their supervised task is active. Finite tasks remain \u001b[33mstarted\u001b[0m until completion."
     },
     "task.stage": {
       "name": "task.stage",
